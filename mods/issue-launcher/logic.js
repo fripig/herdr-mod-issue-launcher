@@ -117,13 +117,13 @@ export const extractMentions = (text) => {
 export const sameProject = (agentCwd, root) =>
   !!agentCwd && !!root && (agentCwd === root || agentCwd.startsWith(`${root}/`) || root.startsWith(`${agentCwd}/`));
 
-// agents: [{ address, cwd, text, status, label }] already limited to this project.
+// agents: [{ address, cwd, text, status, label, account? }] already limited to this project.
 export const matchSessions = (issues, agents) => {
   const mentions = agents.map((a) => ({ a, counts: extractMentions(a.text) }));
   return issues.map((issue) => ({
     ...issue,
     sessions: mentions
-      .flatMap(({ a, counts }) => (counts.has(issue.iid) ? [{ address: a.address, status: a.status, label: a.label, count: counts.get(issue.iid) }] : []))
+      .flatMap(({ a, counts }) => (counts.has(issue.iid) ? [{ address: a.address, status: a.status, label: a.label, account: a.account ?? null, count: counts.get(issue.iid) }] : []))
       .sort((x, y) => y.count - x.count),
   }));
 };
@@ -168,7 +168,8 @@ export const nextData = (prev, { mine, all, closed }, board, fetchedAt) =>
       };
 
 // Herdr's live agents as matchSessions takes them: same machine as the project, folder in the project.
-export const agentInputs = ({ agents, panes, terminals, spaces }, project) => {
+// accountOf(address): the session's account name, or null (default account or unknown).
+export const agentInputs = ({ agents, panes, terminals, spaces }, project, accountOf = () => null) => {
   if (!project) return [];
   const paneCwd = new Map(panes.map((p) => [p.pane, p.cwd]));
   const terms = new Map(terminals.map((t) => [t.address, t]));
@@ -181,7 +182,7 @@ export const agentInputs = ({ agents, panes, terminals, spaces }, project) => {
     const argv = Array.isArray(t?.argv) ? t.argv.join(" ") : "";
     // An unnamed tab is called by its position: the title says more then.
     const label = /^\d+$/.test(a.tab_name ?? "") ? a.title || a.tab_name : a.tab_name || a.title || a.address;
-    return [{ address: a.address, cwd, status: a.status, label, text: [a.tab_name, a.title, cwd, argv].join("\n") }];
+    return [{ address: a.address, cwd, status: a.status, label, account: accountOf(a.address) ?? null, text: [a.tab_name, a.title, cwd, argv].join("\n") }];
   });
 };
 
@@ -217,3 +218,86 @@ export const popOutCommands = () => [["layout.hide", { id: "panel" }]];
 export const dockBackCommands = () => [["layout.select", { stack: "panel-body", child: "issues" }], ["layout.show", { id: "panel" }]];
 // ⇲ only makes sense in a layout whose right panel has the issues block.
 export const canDock = (panelBody) => (panelBody?.children ?? []).some((c) => c.id === "issues");
+
+// Claude accounts. The default account has dir null (no CLAUDE_CONFIG_DIR); the others are ~/.claude-<suffix> folders.
+export const DEFAULT_ACCOUNT = { name: "default", dir: null, email: null };
+
+// An account name from its folder: the last path segment without a leading ".claude-".
+export const accountName = (dir) => {
+  const last = (dir ?? "").replace(/\/+$/, "").split("/").pop() ?? "";
+  return last.startsWith(".claude-") ? last.slice(".claude-".length) : last;
+};
+
+// Prints the home folder, then every ~/.claude-* folder holding a .claude.json, one per line.
+export const ACCOUNT_SCAN = 'printf "%s\\n" "$HOME"; for d in "$HOME"/.claude-*/; do [ -f "${d}.claude.json" ] && printf "%s\\n" "${d%/}"; done; true';
+
+// The account scan's output: the home folder, then one account folder per line. Default first, others by name.
+export const parseAccounts = (stdout) => {
+  const [, ...dirs] = (stdout ?? "").split("\n").map((l) => l.trim());
+  const others = [...new Set(dirs.filter(Boolean))]
+    .map((dir) => ({ name: accountName(dir), dir, email: null }))
+    .filter((a) => a.name)
+    .sort((x, y) => x.name.localeCompare(y.name));
+  return [{ ...DEFAULT_ACCOUNT }, ...others];
+};
+
+// The signed-in email in a .claude.json, or null.
+export const accountEmail = (text) => {
+  try {
+    const email = JSON.parse(text ?? "")?.oauthAccount?.emailAddress;
+    return typeof email === "string" && email ? email : null;
+  } catch {
+    return null;
+  }
+};
+
+// The remembered account (stored as its folder, "" for the default); the default when it is gone.
+export const selectedAccount = (accounts, stored) =>
+  (stored ? accounts.find((a) => a.dir === stored) : null) ?? accounts[0] ?? { ...DEFAULT_ACCOUNT };
+
+// The account after current, wrapping to the first.
+export const nextAccount = (accounts, current) => {
+  const i = accounts.findIndex((a) => a.dir === (current?.dir ?? null));
+  return accounts[(i + 1) % accounts.length] ?? { ...DEFAULT_ACCOUNT };
+};
+
+// tab.new has no env option. As myAgent does, a non-default account starts through a login shell that sets
+// CLAUDE_CONFIG_DIR after the profile has run; the folder is $1, never part of the script text.
+export const ACCOUNT_SCRIPT = 'export CLAUDE_CONFIG_DIR="$1"; shift; exec claude "$@"';
+export const launchArgv = (account, name) =>
+  account?.dir ? ["/bin/zsh", "-lc", ACCOUNT_SCRIPT, "csr", account.dir, "-n", name] : ["claude", "-n", name];
+
+// The foreground pid in `hc get --json` output, or null.
+export const foregroundPid = (stdout) => {
+  try {
+    const pid = JSON.parse(stdout ?? "")?.foreground?.pid;
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+};
+
+// Each account's Claude Code config folder, default first: Claude Code keeps <folder>/sessions/<pid>.json per session.
+export const accountFolders = (accounts, home) =>
+  accounts.flatMap((account) => (account.dir ? [{ account, folder: account.dir }] : home ? [{ account, folder: `${home}/.claude` }] : []));
+
+// The account whose folder holds sessions/<pid>.json, folders in order; exists(path) resolves to a boolean.
+// { pid, account: non-default account name or null, file: the session file found, or null }.
+export const findAccount = async (pid, folders, exists) => {
+  if (pid) {
+    for (const { account, folder } of folders) {
+      const file = `${folder}/sessions/${pid}.json`;
+      if (await exists(file)) return { pid, account: account.dir ? account.name : null, file };
+    }
+  }
+  return { pid: pid ?? null, account: null, file: null };
+};
+
+// Addresses of agents that mention any of the issue numbers: the only ones whose account is looked up.
+export const matchedAddresses = (agents, iids) => {
+  const wanted = new Set(iids);
+  return agents.filter((a) => [...extractMentions(a.text).keys()].some((n) => wanted.has(n))).map((a) => a.address);
+};
+
+// The terminal id `hc` takes on the agent's own machine: the address without its "<machine>/" prefix.
+export const terminalId = (address) => (address ?? "").split("/").pop();

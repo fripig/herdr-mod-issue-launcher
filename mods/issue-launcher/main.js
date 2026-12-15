@@ -87,6 +87,32 @@ async function loadBoard(root, on) {
 
 const emptyData = L.emptyData;
 
+// The Claude accounts on the project's machine: the default one plus each ~/.claude-* folder with a .claude.json.
+// null when the scan fails, so the caller can keep an earlier success.
+async function detectAccounts(on) {
+  const res = await exec("sh", ["-c", L.ACCOUNT_SCAN], { on, timeout: 10000 }).catch(() => null);
+  if (!res || res.code !== 0) return null;
+  const home = res.stdout.split("\n")[0].trim();
+  const accounts = L.parseAccounts(res.stdout);
+  await Promise.all(accounts.map(async (a) => {
+    const path = a.dir ? `${a.dir}/.claude.json` : home ? `${home}/.claude.json` : null;
+    if (path) a.email = L.accountEmail(await readTextFile(path, { on }).catch(() => null));
+  }));
+  return { home, accounts };
+}
+
+const readable = (path, on) => readTextFile(path, { on }).then(() => true, () => false);
+
+// As myAgent does: the account whose folder holds sessions/<pid>.json for the terminal's foreground pid.
+// { pid, account: non-default account name or null, file: the session file found, or null }.
+async function lookupAccount(address, folders, on) {
+  const res = await exec("hc", ["get", "--json", L.terminalId(address)], { on, timeout: 10000 }).catch(() => null);
+  return L.findAccount(res?.code === 0 ? L.foregroundPid(res.stdout) : null, folders, (file) => readable(file, on));
+}
+// A lookup without a session file (Claude still starting) is tried again this often, this many times.
+const RETRY_MS = 5000;
+const RETRIES = 6;
+
 export default class IssueLauncher extends View {
   init(_props, cx) {
     // The tab-bar button only draws a toggle; it never fetches.
@@ -117,6 +143,10 @@ export default class IssueLauncher extends View {
     this.queued = null; // null, or whether the queued refresh must refetch issues
     this.where = null;
     this.launching = new Set();
+    this.accounts = L.parseAccounts("");
+    this.home = "";
+    this.accountCache = new Map(); // terminal address -> lookupAccount's result
+    this.looking = new Set();
     // The last detected language until this start's detection answers, so the panel doesn't flash English.
     this.detected = load("detectedLang", "en");
     cx.spawn(async (cx) => {
@@ -133,6 +163,7 @@ export default class IssueLauncher extends View {
       const { cwd, on } = location();
       const where = `${on ?? ""}\n${cwd ?? ""}`;
       if (where !== this.where) this.refresh(cx, false);
+      this.lookupAccounts(cx);
     });
   }
 
@@ -176,11 +207,15 @@ export default class IssueLauncher extends View {
       const remote = await exec("git", ["remote", "get-url", "origin"], { cwd: root, on }).catch(() => null);
       this.project = { key, root, on, provider: L.detectProvider(remote?.code === 0 ? remote.stdout.trim() : "") };
       this.data = emptyData();
+      this.accounts = L.parseAccounts("");
+      this.home = "";
+      this.accountCache.clear();
       cx.notify();
     } else if (!force) {
       return;
     }
     const { provider } = this.project;
+    const accountsFound = detectAccounts(on);
     const board = await loadBoard(root, on);
     const list = async (tab) => {
       const [cmd, ...args] = L.listArgs(provider, tab);
@@ -191,6 +226,17 @@ export default class IssueLauncher extends View {
     const settle = (tab) => list(tab).then((raws) => ({ raws }), (err) => ({ error: err?.message ?? String(err) }));
     const [mine, all, closed] = await Promise.all([settle("mine"), settle("others"), settle("closed")]);
     this.data = L.nextData(this.data, { mine, all, closed }, board, clock(new Date()));
+    const found = await accountsFound;
+    if (this.project?.key !== key) return;
+    // A failed scan keeps this project's last success (a project change already reset them).
+    if (found) {
+      this.accounts = found.accounts;
+      this.home = found.home;
+    }
+    // A forced refresh drops lookups whose session file is gone (Claude restarted or exited) and failed ones.
+    const entries = [...this.accountCache];
+    const kept = await Promise.all(entries.map(([, entry]) => (entry.file ? readable(entry.file, on) : false)));
+    entries.forEach(([address], i) => { if (!kept[i]) this.accountCache.delete(address); });
   }
 
   // The shared choice when set, else what the system says.
@@ -200,7 +246,46 @@ export default class IssueLauncher extends View {
 
   // Agents in this project, as matchSessions takes them.
   agentsHere() {
-    return L.agentInputs({ agents: agents(), panes: panes(), terminals: terminals(), spaces: spaces() }, this.project);
+    return L.agentInputs({ agents: agents(), panes: panes(), terminals: terminals(), spaces: spaces() }, this.project,
+      (address) => this.accountCache.get(address)?.account ?? null);
+  }
+
+  // Look up the account of agents that mention a fetched issue; only when there is more than one account.
+  // A result without a session file is tried again RETRY_MS later, RETRIES times, then waits for a forced refresh.
+  lookupAccounts(cx) {
+    const project = this.project;
+    if (!project || this.accounts.length < 2) return;
+    const here = this.agentsHere();
+    const present = new Set(here.map((a) => a.address));
+    for (const address of this.accountCache.keys()) if (!present.has(address)) this.accountCache.delete(address);
+    const iids = [this.data.mine, this.data.others, this.data.closed].flatMap((list) => (list ?? []).map((i) => i.iid));
+    const folders = L.accountFolders(this.accounts, this.home);
+    const now = Date.now();
+    for (const address of L.matchedAddresses(here, iids)) {
+      const cached = this.accountCache.get(address);
+      if (this.looking.has(address)) continue;
+      if (cached && (cached.file || cached.tries >= RETRIES || now < cached.retryAt)) continue;
+      this.looking.add(address);
+      cx.spawn(async (cx) => {
+        const entry = await lookupAccount(address, folders, project.on);
+        this.looking.delete(address);
+        if (this.project?.key !== project.key) return;
+        const tries = (cached?.tries ?? 0) + 1;
+        this.accountCache.set(address, { ...entry, tries, retryAt: Date.now() + RETRY_MS });
+        if (entry.account) cx.notify();
+      });
+    }
+  }
+
+  // The account ▶ uses in this project: the remembered one, else the default.
+  account() {
+    return L.selectedAccount(this.accounts, this.project ? load(`account:${this.project.key}`, "") : "");
+  }
+
+  nextAccount(cx) {
+    if (!this.project) return;
+    save(`account:${this.project.key}`, L.nextAccount(this.accounts, this.account()).dir ?? "");
+    cx.notify();
   }
 
   start(issue, cx) {
@@ -209,7 +294,7 @@ export default class IssueLauncher extends View {
     this.launching.add(issue.iid);
     const name = L.sessionName(issue);
     const space = spaces().find((s) => s.active);
-    run("tab.new", { name, space: space?.id, folder: project.root, argv: ["claude", "-n", name], task: L.initialPrompt(project.provider, issue, this.lang()) });
+    run("tab.new", { name, space: space?.id, folder: project.root, argv: L.launchArgv(this.account(), name), task: L.initialPrompt(project.provider, issue, this.lang()) });
     // run returns before the agent is up; ignore repeat clicks for a moment.
     cx.timer.after(3000, (cx) => {
       this.launching.delete(issue.iid);
@@ -287,9 +372,14 @@ export default class IssueLauncher extends View {
     const icon = (id, label, onPress) =>
       div().id(id).px(4).rounded(4).cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover))
         .on_mouse_down("left", stop).on_click(onPress).child(label);
+    const account = this.account();
+    const accountLabel = account.dir ? account.name : say("defaultAccount");
     const title = h_flex().h(30).px(10).flex_none().items_center().justify_between().bg(t.chrome).border_b(1).border_color(t.border)
       .child(div().font_semibold().text_color(t.foreground).child(provider ? `${L.PROVIDERS[provider].name} issues` : "Issues"))
       .child(h_flex().gap(2)
+        // Claude account for ▶: shows the selected one, a click moves to the next.
+        .when(this.accounts.length > 1, (el) => el.child(icon("account", accountLabel, (_e, cx) => this.nextAccount(cx))
+          .tooltip(say("accountTooltip", { who: account.email ?? account.dir ?? "~/.claude" }))))
         // Interface language: shows the other one; every copy follows the shared choice.
         .child(icon("lang", say("switchLabel"), () => setShared(LANG_KEY, lang === "en" ? "zh-TW" : "en")))
         // Docked: pop out into the floating window.
@@ -324,7 +414,7 @@ export default class IssueLauncher extends View {
           .hover((st) => st.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", stop)
           .on_click(() => run("agent.focus", { terminal: s.address }))
-          .child(`↪ ${L.STATUS_MARK[s.status] ?? "·"} ${s.label}`)));
+          .child(`↪ ${L.STATUS_MARK[s.status] ?? "·"} ${s.label}${s.account ? ` [${s.account}]` : ""}`)));
 
     const group = ([status, list]) => {
       const folded = closedGroups.includes(status);

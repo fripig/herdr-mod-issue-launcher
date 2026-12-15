@@ -21,6 +21,8 @@ export const STRINGS = {
     noStatus: "(No status)",
     closedGroup: "Closed",
     switchLabel: "中",
+    defaultAccount: "default",
+    accountTooltip: "Claude account for ▶: {who}",
     prompt: "First read issue #{id} and its comments with `{view}`, then summarize the requirement, the acceptance criteria and anything still unclear. Stop after the summary and wait for my instructions; don't start changing code.",
   },
   "zh-TW": {
@@ -42,6 +44,8 @@ export const STRINGS = {
     noStatus: "（無狀態）",
     closedGroup: "已關閉",
     switchLabel: "EN",
+    defaultAccount: "預設",
+    accountTooltip: "▶ 使用的 Claude 帳號：{who}",
     prompt: "請先用 `{view}` 讀取 issue #{id} 的內容與留言，摘要需求、驗收條件與待釐清的地方。摘要完先停下來等我指示，不要開始改程式碼。",
   },
 };

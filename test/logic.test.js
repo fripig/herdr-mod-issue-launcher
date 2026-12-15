@@ -6,6 +6,10 @@ import {
   openUrlCommand, NO_STATUS, CLOSED_GROUP,
 } from "../mods/issue-launcher/logic.js";
 import * as mod from "../mods/issue-launcher/logic.js";
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 
 const raw = (iid, labels = [], title = `t${iid}`) => ({ iid, title, labels, url: `u${iid}`, updatedAt: "" });
 const ids = (groups) => groups.map(([s, list]) => [s, list.map((i) => i.iid)]);
@@ -128,8 +132,8 @@ test("sessions sorted by mention count", () => {
   ];
   const [issue] = matchSessions([toIssue(raw(3))], agents);
   assert.deepEqual(issue.sessions, [
-    { address: "t2", status: "working", label: "b", count: 3 },
-    { address: "t1", status: "idle", label: "a", count: 1 },
+    { address: "t2", status: "working", label: "b", account: null, count: 3 },
+    { address: "t1", status: "idle", label: "a", account: null, count: 1 },
   ]);
 });
 
@@ -301,4 +305,121 @@ test("a real label named like a built-in group is not translated", () => {
   assert.equal(mod.groupName(key, "en"), "已關閉");
   assert.notEqual(NO_STATUS, "（無狀態）");
   assert.notEqual(CLOSED_GROUP, "已關閉");
+});
+
+// add-claude-accounts
+
+test("accounts from the folder scan: default first, then by name", () => {
+  const accounts = mod.parseAccounts("/Users/a\n/Users/a/.claude-work\n/Users/a/.claude-client-x\n");
+  assert.deepEqual(accounts, [
+    { name: "default", dir: null, email: null },
+    { name: "client-x", dir: "/Users/a/.claude-client-x", email: null },
+    { name: "work", dir: "/Users/a/.claude-work", email: null },
+  ]);
+  assert.deepEqual(mod.parseAccounts(""), [{ name: "default", dir: null, email: null }]);
+  assert.deepEqual(mod.parseAccounts(null), [{ name: "default", dir: null, email: null }]);
+});
+
+test("account email from .claude.json never throws", () => {
+  assert.equal(mod.accountEmail('{"oauthAccount":{"emailAddress":"a@b.c"}}'), "a@b.c");
+  assert.equal(mod.accountEmail('{"oauthAccount":{}}'), null);
+  assert.equal(mod.accountEmail("{not json"), null);
+  assert.equal(mod.accountEmail(null), null);
+});
+
+test("remembered account per project, default when gone", () => {
+  const accounts = mod.parseAccounts("/Users/a\n/Users/a/.claude-work");
+  assert.equal(mod.selectedAccount(accounts, "/Users/a/.claude-work").name, "work");
+  assert.equal(mod.selectedAccount(accounts, "").name, "default");
+  assert.equal(mod.selectedAccount(accounts, null).name, "default");
+  assert.equal(mod.selectedAccount(accounts, "/Users/a/.claude-gone").name, "default");
+});
+
+test("the account switch moves to the next account and wraps", () => {
+  const accounts = mod.parseAccounts("/Users/a\n/Users/a/.claude-work");
+  assert.equal(mod.nextAccount(accounts, accounts[0]).name, "work");
+  assert.equal(mod.nextAccount(accounts, accounts[1]).name, "default");
+});
+
+test("launch argv per account", () => {
+  assert.deepEqual(mod.launchArgv({ name: "default", dir: null }, "#15 匯出報表 CSV"), ["claude", "-n", "#15 匯出報表 CSV"]);
+  assert.deepEqual(mod.launchArgv({ name: "work", dir: "/Users/a/.claude-work" }, "#15 匯出報表 CSV"),
+    ["/bin/zsh", "-lc", 'export CLAUDE_CONFIG_DIR="$1"; shift; exec claude "$@"', "csr", "/Users/a/.claude-work", "-n", "#15 匯出報表 CSV"]);
+});
+
+test("the account script sets CLAUDE_CONFIG_DIR and passes the rest to claude unchanged", () => {
+  const bin = mkdtempSync(join(tmpdir(), "acct-"));
+  writeFileSync(join(bin, "claude"), '#!/bin/sh\nprintf "%s\\n" "$CLAUDE_CONFIG_DIR" "$@"\n');
+  chmodSync(join(bin, "claude"), 0o755);
+  const [, , script, zero, dir, ...rest] = mod.launchArgv({ name: "work", dir: "/Users/a/my dir/.claude-work" }, "#15 \"x\" $HOME");
+  const r = spawnSync("/bin/sh", ["-c", script, zero, dir, ...rest], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_CONFIG_DIR: "/wrong" } });
+  assert.equal(r.stdout, "/Users/a/my dir/.claude-work\n-n\n#15 \"x\" $HOME\n");
+});
+
+test("foreground pid from hc get", () => {
+  assert.equal(mod.foregroundPid('{"foreground":{"argv":["claude"],"pid":512}}'), 512);
+  assert.equal(mod.foregroundPid('{"foreground":null}'), null);
+  assert.equal(mod.foregroundPid('{"foreground":{"pid":"512"}}'), null);
+  assert.equal(mod.foregroundPid("not json"), null);
+  assert.equal(mod.foregroundPid(""), null);
+});
+
+test("account folders: default ~/.claude first, then account folders", () => {
+  const accounts = mod.parseAccounts("/Users/a\n/Users/a/.claude-work");
+  assert.deepEqual(mod.accountFolders(accounts, "/Users/a").map((f) => [f.account.name, f.folder]),
+    [["default", "/Users/a/.claude"], ["work", "/Users/a/.claude-work"]]);
+  assert.deepEqual(mod.accountFolders(accounts, "").map((f) => f.account.name), ["work"]);
+  assert.equal(mod.terminalId("vps/t2"), "t2");
+  assert.equal(mod.terminalId("t22"), "t22");
+});
+
+test("matched sessions carry the account of their terminal", () => {
+  const live = {
+    spaces: [{ id: "s1", machine: null }],
+    panes: [{ pane: "p1", cwd: "/repo/a" }, { pane: "p2", cwd: "/repo/a" }],
+    terminals: [
+      { address: "t1", argv: ["claude", "-n", "#12 新增登入頁"] },
+      { address: "t2", argv: ["claude", "-n", "#12 other"] },
+    ],
+    agents: [
+      { address: "t1", pane: "p1", space: "s1", tab_name: "#12 新增登入頁", title: "", status: "working" },
+      { address: "t2", pane: "p2", space: "s1", tab_name: "#12 other", title: "", status: "idle" },
+    ],
+  };
+  const accountOf = (address) => (address === "t1" ? "work" : null);
+  const [issue] = matchSessions([toIssue(raw(12))], mod.agentInputs(live, { root: "/repo/a", on: null }, accountOf));
+  assert.deepEqual(issue.sessions.map((s) => [s.address, s.account]).sort(), [["t1", "work"], ["t2", null]]);
+  assert.equal(mod.accountOfArgv, undefined);
+});
+
+// review follow-ups
+
+test("findAccount: the example rows of Session started under another account", async () => {
+  const folders = mod.accountFolders(mod.parseAccounts("/Users/a\n/Users/a/.claude-work"), "/Users/a");
+  const files = new Set(["/Users/a/.claude-work/sessions/512.json", "/Users/a/.claude/sessions/513.json"]);
+  const exists = async (path) => files.has(path);
+  assert.deepEqual(await mod.findAccount(512, folders, exists), { pid: 512, account: "work", file: "/Users/a/.claude-work/sessions/512.json" });
+  assert.deepEqual(await mod.findAccount(513, folders, exists), { pid: 513, account: null, file: "/Users/a/.claude/sessions/513.json" });
+  assert.deepEqual(await mod.findAccount(514, folders, exists), { pid: 514, account: null, file: null });
+  assert.deepEqual(await mod.findAccount(mod.foregroundPid(""), folders, exists), { pid: null, account: null, file: null });
+});
+
+test("matchedAddresses: only agents mentioning a fetched issue", () => {
+  const agents = [
+    { address: "t1", text: "#12 新增登入頁" },
+    { address: "t2", text: "random shell" },
+    { address: "t3", text: "/repo/.worktrees/gl-15-export" },
+  ];
+  assert.deepEqual(mod.matchedAddresses(agents, [12, 15]), ["t1", "t3"]);
+  assert.deepEqual(mod.matchedAddresses(agents, []), []);
+});
+
+test("the account scan lists only ~/.claude-* folders holding .claude.json", () => {
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  mkdirSync(join(home, ".claude-work"));
+  writeFileSync(join(home, ".claude-work", ".claude.json"), "{}");
+  mkdirSync(join(home, ".claude-worktrees"));
+  const r = spawnSync("/bin/sh", ["-c", mod.ACCOUNT_SCAN], { encoding: "utf8", env: { HOME: home, PATH: "/usr/bin:/bin" } });
+  assert.equal(r.status, 0);
+  assert.deepEqual(mod.parseAccounts(r.stdout).map((a) => [a.name, a.dir]), [["default", null], ["work", join(home, ".claude-work")]]);
 });
