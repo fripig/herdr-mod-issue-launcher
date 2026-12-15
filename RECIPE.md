@@ -18,6 +18,7 @@ The same panel also opens as a Herdr window (`kind: "window"`), 380px wide and 8
 The panel itself, top to bottom:
 
 1. **Title row**, 30px, theme `chrome` background, 1px `border` line underneath: "GitHub issues" or "GitLab issues" (semibold), or "Issues" before a repo is known. On the right:
+   - with more than one Claude account: a chip naming the account ▶ uses (預設 / default, or the folder suffix such as `work`), left of the language chip (see Claude accounts)
    - docked: ⧉ pops the panel out into the window
    - window: ⇲ docks it back, shown only when the layout has the Issues panel, and ✕ closes it
 2. **Header**, then a scrolling body. 10px padding, 10px gaps, 13px text on theme `surface`:
@@ -27,7 +28,7 @@ The panel itself, top to bottom:
    - Messages: a red (`ansi1`) "gh 失敗：<reason>" line, "目前的 space 不在 git repo 裡。", or an empty-list line such as "沒有指派給你的 open issue。"
    - Status groups: a ▾ or ▸ arrow, then the status name and count, semibold, in the status color. The done status is drawn in `dim`.
    - Each issue row: a `#<id>` button, a ▶ button (shows "…" for 3s after a click), then the title, cut with an ellipsis.
-   - Under an issue, one line per matched agent, indented 14px, in `muted`: "↪ ◑ #12 新增登入頁". The mark shows the agent's status and the text is its tab name, or its terminal title when the tab is unnamed.
+   - Under an issue, one line per matched agent, indented 14px, in `muted`: "↪ ◑ #12 新增登入頁". The mark shows the agent's status and the text is its tab name, or its terminal title when the tab is unnamed. A session running under a non-default Claude account ends with the account name: "↪ ◑ #12 新增登入頁 [work]".
 
 Buttons are small chips: 6px horizontal padding, 5px corners, `raised` background, `hover` on hover. Every color except the status colors comes from `theme()`, so the window follows light and dark themes.
 
@@ -60,12 +61,20 @@ Status colors come from the board (see below). Default palette in order: `#4ade8
 - **Matching:** an agent counts when its folder is the repo root, under it, or contains it, and it runs on the same machine. Its tab name, title, folder and launch arguments are searched for issue numbers (1–5 digits) after `#`, `gl-`, `/issues/`, `/work_items/`, or the words `issue`, `work item` or `票`. Agents that mention the issue more often are listed first.
 - **Clicks:**
   - A matched agent line focuses that agent (`agent.focus`).
-  - ▶ opens a new tab in the active space named `#<id> <title>`, cut to 40 characters. The tab runs `claude -n "<that name>"` in the repo root, with a first message asking Claude to read the issue and its comments, summarise the requirement, acceptance criteria and open questions, and stop. The issue is read with `gh issue view <id> --json title,body,labels,comments` or `glab issue view <id> --comments`. The new session shows up under the issue by itself.
+  - ▶ opens a new tab in the active space named `#<id> <title>`, cut to 40 characters. The tab runs `claude -n "<that name>"` in the repo root (under the selected Claude account, see below), with a first message asking Claude to read the issue and its comments, summarise the requirement, acceptance criteria and open questions, and stop. The issue is read with `gh issue view <id> --json title,body,labels,comments` or `glab issue view <id> --comments`. The new session shows up under the issue by itself.
   - `#<id>` opens the issue page with `open` (macOS) or `xdg-open`. A failure posts an error notification.
 - **Issues button:** clicking it shows the right panel on Issues, or hides the panel when Issues is already shown, like Files and Changes. Herdr's tab bar remembers each space's last panel only for ids in the shared `workspace.panels` list, so the button adds `issues` to it (keeping the other entries).
 - **⧉ / ⇲:**
   - ⧉ hides the right panel and opens the window with `openOverlay`, not `mod.open`, because `mod.open` toggles and would close an open window.
   - ⇲ selects Issues, shows the panel, and closes the window.
+- **Claude accounts:** for people who keep a second Claude Code login in another config folder, e.g. `alias claude-work="CLAUDE_CONFIG_DIR=~/.claude-work claude"`.
+
+  ![Account chip in the title row](docs/images/claude-accounts.png)
+
+  - **Detection**, on the repo's machine, whenever the repo changes and on every forced refresh: the default account (no `CLAUDE_CONFIG_DIR`, folder `~/.claude`) first, then every `~/.claude-<suffix>` folder that holds a `.claude.json`, by name. `~/.claude-worktrees` has none, so it is not an account. The name is the suffix (`work`); the default is 預設 / default. The email is `oauthAccount.emailAddress` from the account's `.claude.json` (`~/.claude.json` for the default). A failed scan keeps the last successful one for the same repo, so a remote timeout never moves ▶ back to the default account.
+  - **Choosing:** the chip appears only with two or more accounts. Its tooltip is the email (or the folder). A click moves to the next account, wrapping. The choice is remembered per repo (machine + root) in `localStorage` key `account:<machine>\n<root>`, as the folder, `""` for the default; a folder that disappears falls back to the default.
+  - **Starting:** the default account runs `claude -n <name>` as before. Any other runs `/bin/zsh -lc 'export CLAUDE_CONFIG_DIR="$1"; shift; exec claude "$@"' csr <folder> -n <name>`. The folder is `$1`, never part of the script text, and the variable is set after the login profile, so the chosen account wins over a profile that exports `CLAUDE_CONFIG_DIR`.
+  - **Labelling:** Claude Code keeps `<config folder>/sessions/<pid>.json` for every running session. For agents that mention a fetched issue, the panel runs `hc get --json <terminal id>` (the address without its `<machine>/` prefix), takes `foreground.pid`, and the account is the first folder, default first, holding that file. Only non-default accounts get `[name]`. This also labels sessions started by hand with the alias. Results are cached per terminal; one without a session file yet (Claude still starting) is retried every 5s up to 6 times, and a forced refresh drops entries whose file is gone (Claude exited or restarted). With a single account, no `hc` runs at all.
 - **Nothing animates.** Timers only fetch data.
 - **Languages:** English and Traditional Chinese, from `i18n.js`.
   - At start each copy asks the system once: `defaults read -g AppleLanguages` on macOS (first entry), `LANG` elsewhere. `zh…` gives Chinese; anything else, or a failed check, gives English.
@@ -79,19 +88,19 @@ Status colors come from the board (see below). Default palette in order: `#4ade8
   - The `tabs` block (42px, `window_drag`) becomes weight 1 inside `{ "id": "tabs-row", "type": "row", "resizable": false, "size": { "px": 42 } }`, followed by `{ "id": "issues-button", "type": "block", "size": { "px": 88 }, "content": { "mod": "issue-launcher", "props": { "role": "button" } } }`.
 - **One mod**, `mods/issue-launcher/`, with no `keys.json`. `props().role === "button"` draws only the button and runs no timers. Without a role it draws the panel, docked or in a window:
   - `mod.json`: `{ "place": "none", "title": "Issues", "overlay": { "kind": "window", "key": "issue-launcher", "keep": true, "width": 380, "height": 0.8 } }`. Open it with `mod.open {name: "issue-launcher"}` (`herdr-app do mod.open --name issue-launcher`, or the command palette).
-  - `logic.js`: pure functions with no `herdr` imports, so `node --test` can run them. Board parsing, provider detection, CLI arguments, JSON parsing for both CLIs, grouping, mention extraction, agent filtering, the post-fetch state, tab names and the first message.
+  - `logic.js`: pure functions with no `herdr` imports, so `node --test` can run them. Board parsing, provider detection, CLI arguments, JSON parsing for both CLIs, grouping, mention extraction, agent filtering, the post-fetch state, tab names and the first message. For accounts: the scan script `ACCOUNT_SCAN`, `parseAccounts`, `accountEmail`, `selectedAccount`, `nextAccount`, `launchArgv`, `foregroundPid`, `accountFolders`, `findAccount` and `matchedAddresses`.
   - `i18n.js`: the `en` and `zh-TW` strings, `pickLanguage` and `t`.
   - `main.js`: the View. It holds the state, the timers, the `exec` calls and the rendering.
 - **herdr data:** `spaces()`, `focused()`, `panes()` (folder per pane), `agents()`, `terminals()` (argv), `theme()`, `window()` (platform), `props().overlay`.
 - **herdr calls:**
-  - `exec` for `git`, `gh`, `glab`, `open` and `xdg-open`, with `on` set to the space's machine.
-  - `readTextFile` for `CLAUDE.md`.
+  - `exec` for `git`, `gh`, `glab`, `open` and `xdg-open`, plus `sh -c <ACCOUNT_SCAN>` and `hc get --json` for accounts, with `on` set to the space's machine.
+  - `readTextFile` for `CLAUDE.md`, each account's `.claude.json`, and `sessions/<pid>.json`.
   - `run("tab.new", { name, space, folder, argv, task })`.
   - `run("agent.focus", { terminal })`.
   - `notify`, `openOverlay`, `closeOverlay`.
   - The button takes `panel-body.active` from `layout()`. On click it runs `layout.toggle {id: "panel"}` when the active child is `issues`, otherwise `layout.select` plus `layout.show`. For the highlight it reads the panel's shown/hidden click from `layouts/.state/<shared("layout")>.json` twice a second. It also calls `setShared("workspace.panels", …)`.
-- **State:** the fetched lists live on the View instance. `localStorage` keys `tab` and `collapsed` hold the per-copy choices.
-- **Programs it runs:** `git`, `gh` or `glab` (the network goes through them), `claude` in the new tab, and `open` or `xdg-open`. It reads only `CLAUDE.md` and `.claude/CLAUDE.md` inside the repo.
+- **State:** the fetched lists, the detected accounts and the per-terminal account cache live on the View instance. `localStorage` keys `tab`, `collapsed` and `account:<project>` hold the per-copy choices.
+- **Programs it runs:** `git`, `gh` or `glab` (the network goes through them), `sh` and `hc` for accounts, `claude` (directly or through `/bin/zsh -lc`) in the new tab, and `open` or `xdg-open`. It reads `CLAUDE.md` and `.claude/CLAUDE.md` inside the repo, and outside it only `~/.claude.json`, `~/.claude-*/.claude.json` and Claude Code's `sessions/<pid>.json` files.
 
 ## Watch out
 
@@ -108,12 +117,15 @@ Status colors come from the board (see below). Default palette in order: `#4ade8
 - **`sameProject` also matches an agent whose folder contains the repo,** such as an agent started in `~`, as long as it mentions the issue number.
 - **Issue numbers are only meaningful per repo,** so a stray "#1" in another agent of the same repo gives a false match.
 - **Herdr's own worktrees live outside the repo** (`~/.herdr/worktrees/<repo>/<branch>`), so their agents are not matched.
+- **`tab.new` has no environment option,** so an account can only travel in `argv`. Herdr wraps that argv as `/bin/zsh -lic '"$@"; exec "$0" -li' /bin/zsh <argv…>` (visible in `hc get --json`), so reading `CLAUDE_CONFIG_DIR` back from `terminals()` argv is brittle and misses alias-started sessions; that is why the label goes through the pid.
+- **`terminals()` has no pid.** `hc get --json <id>` does, under `foreground.pid`.
+- **A live mod's `localStorage` is not written to `data/<mod>/store.json` right away,** and debug files written from `render` may never appear. To see what the window shows, use `herdr-app shot`; the account chip is small and easy to miss.
 - **Assumptions:** `gh` or `glab` are logged in, and `claude` is on the login shell's PATH. Status labels share the same names on GitHub and GitLab.
 
 ## Done when
 
 - `herdr-app check ~/.config/herdr-app/mods/issue-launcher` prints `check passed`.
-- `node --test test/` passes. The repo's tests cover every example table: origin URLs, CLI arguments, mention extraction, grouping, a failed fetch keeping the old list, and per-tab errors.
+- `node --test test/` passes. The repo's tests cover every example table: origin URLs, CLI arguments, mention extraction, grouping, a failed fetch keeping the old list, and per-tab errors. For accounts: the scan run against a temporary home, the launch script run against a fake `claude`, and the pid-to-account rows.
 - In a GitHub repo space, the window lists the same issues as `gh issue list --assignee @me`, grouped as the board says. In a repo with no remote, it shows "glab 失敗：No git remotes found.", and in a folder outside git, "目前的 space 不在 git repo 裡。"
 - Switching to a space in another repo switches the list. Moving focus within one repo doesn't change "更新於".
 - Folding a group, then reinstalling the mod, keeps it folded. ✕ closes the window and `mod.open` reopens it.
@@ -125,3 +137,4 @@ Status colors come from the board (see below). Default palette in order: `#4ade8
   - In `main`, the window has no ⇲.
 - ▶ opens a tab named `#<id> <title>` in which Claude summarises the issue and stops. The tab then appears under the issue, and clicking that line focuses it.
 - `#<id>` opens the issue in the browser.
+- With `~/.claude-work/.claude.json` present: the chip reads 預設, a click turns it to `work` and back, and the choice returns after visiting another repo. ▶ on `work` starts a Claude whose `/status` shows the work login and that receives the first message; its line ends with `[work]`, as does a session started with the alias in a tab naming the issue. Without other accounts, no chip is shown.
