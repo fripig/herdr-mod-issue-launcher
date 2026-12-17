@@ -125,7 +125,7 @@ Status colors come from the board (see below). Default palette in order: `#4ade8
 ## Done when
 
 - `herdr-app check ~/.config/herdr-app/mods/issue-launcher` prints `check passed`.
-- `node --test test/` passes. The repo's tests cover every example table: origin URLs, CLI arguments, mention extraction, grouping, a failed fetch keeping the old list, and per-tab errors. For accounts: the scan run against a temporary home, the launch script run against a fake `claude`, and the pid-to-account rows.
+- `node --test test/*.test.js` passes. The repo's tests cover every example table: origin URLs, CLI arguments, mention extraction, grouping, a failed fetch keeping the old list, and per-tab errors. For accounts: the scan run against a temporary home, the launch script run against a fake `claude`, and the pid-to-account rows.
 - In a GitHub repo space, the window lists the same issues as `gh issue list --assignee @me`, grouped as the board says. In a repo with no remote, it shows "glab 失敗：No git remotes found.", and in a folder outside git, "目前的 space 不在 git repo 裡。"
 - Switching to a space in another repo switches the list. Moving focus within one repo doesn't change "更新於".
 - Folding a group, then reinstalling the mod, keeps it folded. ✕ closes the window and `mod.open` reopens it.

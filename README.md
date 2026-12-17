@@ -85,7 +85,7 @@ herdr-app do layout.switch --name issue-launcher   # 或 cmd-shift-l 切換
 ## 開發
 
 ```sh
-npm test                    # node --test test/：logic.js 的單元測試
+npm test                    # node --test test/*.test.js：logic.js 的單元測試
 scripts/install.sh          # 改完檔案後重新安裝，Herdr 會重新載入 mod
 herdr-app check ~/.config/herdr-app/mods/issue-launcher
 ```
