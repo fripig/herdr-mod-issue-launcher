@@ -135,6 +135,9 @@ export const sessionName = (issue) => {
   return chars.length > 40 ? `${chars.slice(0, 39).join("")}…` : chars.join("");
 };
 
+// A session not tied to an issue is named after the project's top-level folder.
+export const blankSessionName = (root) => root.split("/").filter(Boolean).pop() || "claude";
+
 // The new session's first message: read the issue and its comments with the CLI, summarise, then wait.
 export const initialPrompt = (provider, issue, lang = "zh-TW") =>
   t(lang, "prompt", { view: viewCommand(provider, issue.iid), id: issue.iid });

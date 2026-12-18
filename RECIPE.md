@@ -18,6 +18,7 @@ The same panel also opens as a Herdr window (`kind: "window"`), 380px wide and 8
 The panel itself, top to bottom:
 
 1. **Title row**, 30px, theme `chrome` background, 1px `border` line underneath: "GitHub issues" or "GitLab issues" (semibold), or "Issues" before a repo is known. On the right:
+   - when a repo is known: ＋ (shows "…" for 3s after a click), left of the account chip, tooltip 「開一個不綁 issue 的 Claude session」 / "Start a Claude session not tied to an issue"
    - with more than one Claude account: a chip naming the account ▶ uses (預設 / default, or the folder suffix such as `work`), left of the language chip (see Claude accounts)
    - docked: ⧉ pops the panel out into the window
    - window: ⇲ docks it back, shown only when the layout has the Issues panel, and ✕ closes it
@@ -62,6 +63,7 @@ Status colors come from the board (see below). Default palette in order: `#4ade8
 - **Clicks:**
   - A matched agent line focuses that agent (`agent.focus`).
   - ▶ opens a new tab in the active space named `#<id> <title>`, cut to 40 characters. The tab runs `claude -n "<that name>"` in the repo root (under the selected Claude account, see below), with a first message asking Claude to read the issue and its comments, summarise the requirement, acceptance criteria and open questions, and stop. The issue is read with `gh issue view <id> --json title,body,labels,comments` or `glab issue view <id> --comments`. The new session shows up under the issue by itself.
+  - ＋ in the title row opens a new tab in the active space for work not tied to an issue. The tab is named after the repo root's last folder (`herdr-mod-issue-launcher`, or `claude` for `/`) and runs `claude -n "<that name>"` in the repo root under the selected Claude account, with no first message. A second ＋ opens another tab with the same name. Clicks within 3 seconds of a start are ignored. The tab mentions no issue, so it is not listed under any issue.
   - `#<id>` opens the issue page with `open` (macOS) or `xdg-open`. A failure posts an error notification.
 - **Issues button:** clicking it shows the right panel on Issues, or hides the panel when Issues is already shown, like Files and Changes. Herdr's tab bar remembers each space's last panel only for ids in the shared `workspace.panels` list, so the button adds `issues` to it (keeping the other entries).
 - **⧉ / ⇲:**
@@ -88,14 +90,14 @@ Status colors come from the board (see below). Default palette in order: `#4ade8
   - The `tabs` block (42px, `window_drag`) becomes weight 1 inside `{ "id": "tabs-row", "type": "row", "resizable": false, "size": { "px": 42 } }`, followed by `{ "id": "issues-button", "type": "block", "size": { "px": 88 }, "content": { "mod": "issue-launcher", "props": { "role": "button" } } }`.
 - **One mod**, `mods/issue-launcher/`, with no `keys.json`. `props().role === "button"` draws only the button and runs no timers. Without a role it draws the panel, docked or in a window:
   - `mod.json`: `{ "place": "none", "title": "Issues", "overlay": { "kind": "window", "key": "issue-launcher", "keep": true, "width": 380, "height": 0.8 } }`. Open it with `mod.open {name: "issue-launcher"}` (`herdr-app do mod.open --name issue-launcher`, or the command palette).
-  - `logic.js`: pure functions with no `herdr` imports, so `node --test` can run them. Board parsing, provider detection, CLI arguments, JSON parsing for both CLIs, grouping, mention extraction, agent filtering, the post-fetch state, tab names and the first message. For accounts: the scan script `ACCOUNT_SCAN`, `parseAccounts`, `accountEmail`, `selectedAccount`, `nextAccount`, `launchArgv`, `foregroundPid`, `accountFolders`, `findAccount` and `matchedAddresses`.
+  - `logic.js`: pure functions with no `herdr` imports, so `node --test` can run them. Board parsing, provider detection, CLI arguments, JSON parsing for both CLIs, grouping, mention extraction, agent filtering, the post-fetch state, tab names (`sessionName`, and `blankSessionName` for ＋) and the first message. For accounts: the scan script `ACCOUNT_SCAN`, `parseAccounts`, `accountEmail`, `selectedAccount`, `nextAccount`, `launchArgv`, `foregroundPid`, `accountFolders`, `findAccount` and `matchedAddresses`.
   - `i18n.js`: the `en` and `zh-TW` strings, `pickLanguage` and `t`.
   - `main.js`: the View. It holds the state, the timers, the `exec` calls and the rendering.
 - **herdr data:** `spaces()`, `focused()`, `panes()` (folder per pane), `agents()`, `terminals()` (argv), `theme()`, `window()` (platform), `props().overlay`.
 - **herdr calls:**
   - `exec` for `git`, `gh`, `glab`, `open` and `xdg-open`, plus `sh -c <ACCOUNT_SCAN>` and `hc get --json` for accounts, with `on` set to the space's machine.
   - `readTextFile` for `CLAUDE.md`, each account's `.claude.json`, and `sessions/<pid>.json`.
-  - `run("tab.new", { name, space, folder, argv, task })`.
+  - `run("tab.new", { name, space, folder, argv, task })` for ▶, and the same without `task` for ＋.
   - `run("agent.focus", { terminal })`.
   - `notify`, `openOverlay`, `closeOverlay`.
   - The button takes `panel-body.active` from `layout()`. On click it runs `layout.toggle {id: "panel"}` when the active child is `issues`, otherwise `layout.select` plus `layout.show`. For the highlight it reads the panel's shown/hidden click from `layouts/.state/<shared("layout")>.json` twice a second. It also calls `setShared("workspace.panels", …)`.
@@ -137,4 +139,5 @@ Status colors come from the board (see below). Default palette in order: `#4ade8
   - In `main`, the window has no ⇲.
 - ▶ opens a tab named `#<id> <title>` in which Claude summarises the issue and stops. The tab then appears under the issue, and clicking that line focuses it.
 - `#<id>` opens the issue in the browser.
+- ＋ opens a tab named after the repo folder in which Claude starts with no first message, under the selected account (`/status` shows the work login when `work` is selected). A quick double click opens one tab. In a folder outside git, no ＋ is shown.
 - With `~/.claude-work/.claude.json` present: the chip reads 預設, a click turns it to `work` and back, and the choice returns after visiting another repo. ▶ on `work` starts a Claude whose `/status` shows the work login and that receives the first message; its line ends with `[work]`, as does a session started with the alias in a tab naming the issue. Without other accounts, no chip is shown.

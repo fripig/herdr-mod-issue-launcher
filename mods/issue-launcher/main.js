@@ -143,6 +143,7 @@ export default class IssueLauncher extends View {
     this.queued = null; // null, or whether the queued refresh must refetch issues
     this.where = null;
     this.launching = new Set();
+    this.startingBlank = false;
     this.accounts = L.parseAccounts("");
     this.home = "";
     this.accountCache = new Map(); // terminal address -> lookupAccount's result
@@ -303,6 +304,21 @@ export default class IssueLauncher extends View {
     cx.notify();
   }
 
+  // A Claude session not tied to any issue, in the project folder, under the selected account.
+  startBlank(cx) {
+    const project = this.project;
+    if (!project || this.startingBlank) return;
+    this.startingBlank = true;
+    const name = L.blankSessionName(project.root);
+    const space = spaces().find((s) => s.active);
+    run("tab.new", { name, space: space?.id, folder: project.root, argv: L.launchArgv(this.account(), name) });
+    cx.timer.after(3000, (cx) => {
+      this.startingBlank = false;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
   open(issue, cx) {
     const [cmd, args] = L.openUrlCommand(appWindow()?.platform, issue.url);
     cx.spawn(async () => {
@@ -377,6 +393,9 @@ export default class IssueLauncher extends View {
     const title = h_flex().h(30).px(10).flex_none().items_center().justify_between().bg(t.chrome).border_b(1).border_color(t.border)
       .child(div().font_semibold().text_color(t.foreground).child(provider ? `${L.PROVIDERS[provider].name} issues` : "Issues"))
       .child(h_flex().gap(2)
+        // Start a Claude session not tied to an issue.
+        .when(Boolean(this.project), (el) => el.child(icon("blank-session", this.startingBlank ? "…" : "＋", (_e, cx) => this.startBlank(cx))
+          .tooltip(say("blankSessionTooltip"))))
         // Claude account for ▶: shows the selected one, a click moves to the next.
         .when(this.accounts.length > 1, (el) => el.child(icon("account", accountLabel, (_e, cx) => this.nextAccount(cx))
           .tooltip(say("accountTooltip", { who: account.email ?? account.dir ?? "~/.claude" }))))

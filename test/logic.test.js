@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_BOARD, parseBoard, detectProvider, listArgs, viewCommand, parseIssues, toIssue, othersOf,
-  groupsFor, summarize, toggle, extractMentions, sameProject, matchSessions, sessionName, initialPrompt,
+  groupsFor, summarize, toggle, extractMentions, sameProject, matchSessions, sessionName, blankSessionName, initialPrompt,
   openUrlCommand, NO_STATUS, CLOSED_GROUP,
 } from "../mods/issue-launcher/logic.js";
 import * as mod from "../mods/issue-launcher/logic.js";
@@ -422,4 +422,11 @@ test("the account scan lists only ~/.claude-* folders holding .claude.json", () 
   const r = spawnSync("/bin/sh", ["-c", mod.ACCOUNT_SCAN], { encoding: "utf8", env: { HOME: home, PATH: "/usr/bin:/bin" } });
   assert.equal(r.status, 0);
   assert.deepEqual(mod.parseAccounts(r.stdout).map((a) => [a.name, a.dir]), [["default", null], ["work", join(home, ".claude-work")]]);
+});
+
+test("blank session name is the project folder's name", () => {
+  assert.equal(blankSessionName("/Users/a/git/shop"), "shop");
+  assert.equal(blankSessionName("/Users/a/git/shop/"), "shop");
+  assert.equal(blankSessionName("/home/b/herdr-mod-issue-launcher"), "herdr-mod-issue-launcher");
+  assert.equal(blankSessionName("/"), "claude");
 });

@@ -46,3 +46,8 @@ test("detection result and chosen language", async () => {
   assert.equal(chooseLanguage("fr", "zh-TW"), "zh-TW");
   assert.equal(chooseLanguage(undefined, "en"), "en");
 });
+
+test("blank session tooltip", () => {
+  assert.equal(t("en", "blankSessionTooltip"), "Start a Claude session not tied to an issue");
+  assert.equal(t("zh-TW", "blankSessionTooltip"), "開一個不綁 issue 的 Claude session");
+});

@@ -28,6 +28,7 @@ GitHub issues                              ✕
 - **狀態分組**：依專案 `CLAUDE.md` 的狀態 label 分組、上色，最後一項是完成狀態（淡色、預設收起）。分頁與收合狀態會記住。
 - **對應 session**：從 agent 的分頁名、終端機標題、工作目錄（例如 `gl-<id>-` worktree）、啟動參數抽出 issue 編號（`#123`、`gl-123`、`/issues/123`、`issue 123`、`票 123`），只看同一個 repo 底下的 agent；點 `↪` 執行 `agent.focus`。
 - **開新 session**：▶ 在目前 space 開一個名為 `#<id> <標題>` 的分頁，執行 `claude -n "#<id> <標題>"`，第一句話請 Claude 用 `gh`／`glab` 讀 issue 與留言、摘要後停下等指示。
+- **開空 session**：標題列的 **＋** 在目前 space 開一個不綁 issue 的分頁，名稱是 repo 根目錄的資料夾名（例如 `herdr-mod-issue-launcher`），在 repo 根目錄執行 `claude -n <資料夾名>`，用標題列選定的帳號，不送第一句話。3 秒內重複點只開一個；不在 git repo 裡時不顯示。
 - **多個 Claude 帳號**：自動偵測專案所在機器上的帳號：預設帳號（不設 `CLAUDE_CONFIG_DIR`），加上家目錄裡每個含 `.claude.json` 的 `.claude-<名稱>` 資料夾（例如 `~/.claude-work` → `work`）。有兩個以上帳號時，標題列多一個帳號鈕（顯示 **預設**／`work`，滑鼠停上去看 email），點一下換下一個帳號；選擇依專案（機器＋repo 根目錄）記住。▶ 用選定的帳號啟動，非預設帳號照 myAgent 的做法執行 `/bin/zsh -lc 'export CLAUDE_CONFIG_DIR="$1"; shift; exec claude "$@"' csr <資料夾> -n …`（在 login profile 之後才設定，所以選定的帳號優先）。對應到的 session 用 `hc get --json` 取前景 pid，看哪個帳號資料夾有 `sessions/<pid>.json`，非預設帳號就在列尾顯示 `[work]`；在 shell 用 `claude-work` alias 開的 session 也認得出來。
 
   ![標題列的帳號鈕（目前選 work）](docs/images/claude-accounts.png)
