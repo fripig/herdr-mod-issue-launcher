@@ -491,3 +491,27 @@ test("the recap is the agent's reported message", () => {
   assert.equal(issue.sessions[0].recap, "摘要");
   assert.equal(issue.sessions[0].label, "#12 x");
 });
+
+test("the recap script finds the session's last away summary under any account", () => {
+  const home = mkdtempSync(join(tmpdir(), "recap-"));
+  const sid = "d1166d99-4a8b-4a66-b548-681cbb546cbb";
+  mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
+  mkdirSync(join(home, ".claude-work", "sessions"), { recursive: true });
+  mkdirSync(join(home, ".claude-work", "projects", "-repo-a"), { recursive: true });
+  writeFileSync(join(home, ".claude-work", "sessions", "52170.json"), JSON.stringify({ pid: 52170, sessionId: sid, cwd: "/repo/a" }));
+  const line = (content, timestamp) => JSON.stringify({ type: "system", subtype: "away_summary", content, timestamp });
+  writeFileSync(join(home, ".claude-work", "projects", "-repo-a", `${sid}.jsonl`), [
+    JSON.stringify({ type: "user", message: { content: "hi" } }),
+    line("舊的摘要 (turn off recaps in /config)", "2026-12-22T03:44:47.185Z"),
+    JSON.stringify({ type: "assistant", message: { content: "ok" } }),
+    line("#199 已推上 master，尚未部署。 (turn off recaps in /config)", "2026-12-22T04:11:03.086Z"),
+  ].join("\n") + "\n");
+  const run = (pid) => spawnSync("/bin/sh", ["-c", mod.RECAP_SCRIPT, "recap", String(pid)], { encoding: "utf8", env: { HOME: home, PATH: "/usr/bin:/bin" } });
+  const found = run(52170);
+  assert.equal(found.status, 0);
+  assert.deepEqual(mod.parseRecap(found.stdout), { text: "#199 已推上 master，尚未部署。", at: "2026-12-22T04:11:03.086Z" });
+  // No session file, or one without a summary: no recap.
+  assert.equal(mod.parseRecap(run(1).stdout), null);
+  assert.equal(mod.parseRecap(""), null);
+  assert.equal(mod.parseRecap("not json"), null);
+});

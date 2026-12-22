@@ -213,6 +213,33 @@ export const agentRecap = (terminal) => {
   return typeof msg === "string" && msg.trim() ? msg.trim() : null;
 };
 
+// Claude Code's recap (the "away summary" it shows when you come back) lives in the session's transcript.
+// $1: the session's foreground pid. Finds sessions/<pid>.json under ~/.claude or ~/.claude-*, then prints
+// the last away_summary line of projects/*/<sessionId>.jsonl, or nothing.
+export const RECAP_SCRIPT = [
+  'pid="$1"',
+  'for d in "$HOME/.claude" "$HOME"/.claude-*; do',
+  '  s="$d/sessions/$pid.json"; [ -f "$s" ] || continue',
+  '  sid=$(sed -n \'s/.*"sessionId":"\\([^"]*\\)".*/\\1/p\' "$s")',
+  '  [ -n "$sid" ] || continue',
+  '  for f in "$d"/projects/*/"$sid".jsonl; do [ -f "$f" ] && grep \'"subtype":"away_summary"\' "$f" | tail -n 1; done',
+  '  exit 0',
+  'done',
+  'true',
+].join("\n");
+
+// The recap from RECAP_SCRIPT's output: { text, at }, without Claude's "(turn off recaps in /config)" hint, or null.
+export const parseRecap = (stdout) => {
+  const line = String(stdout ?? "").trim().split("\n").pop();
+  try {
+    const entry = JSON.parse(line);
+    const text = typeof entry?.content === "string" ? entry.content.replace(/\s*\(turn off recaps in \/config\)\s*$/, "").trim() : "";
+    return text ? { text, at: typeof entry.timestamp === "string" ? entry.timestamp : null } : null;
+  } catch {
+    return null;
+  }
+};
+
 // Herdr's tab bar restores a space's panel only if its id is in workspace.panels (default files, changes).
 export const withIssuesPanel = (list) => {
   const current = Array.isArray(list) ? list : ["files", "changes"];

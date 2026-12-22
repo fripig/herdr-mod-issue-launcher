@@ -139,6 +139,15 @@ export default class IssueLauncher extends View {
     // The recap window reads everything live from props and Herdr; it never fetches.
     if (props()?.role === "recap") {
       this.detected = load("detectedLang", "en");
+      this.recap = undefined; // undefined while reading, then { text, at } or null
+      const { address, on } = props() ?? {};
+      const pid = terminals().find((x) => x.address === address)?.foreground?.pid;
+      if (!pid) this.recap = null;
+      else cx.spawn(async (cx) => {
+        const res = await exec("sh", ["-c", L.RECAP_SCRIPT, "recap", String(pid)], { on: on ?? null, timeout: 10000 }).catch(() => null);
+        this.recap = res?.code === 0 ? L.parseRecap(res.stdout) : null;
+        cx.notify();
+      });
       return;
     }
     this.project = null; // { key, root, on, provider }
@@ -367,7 +376,11 @@ export default class IssueLauncher extends View {
     const say = (key, params) => tr(lang, key, params);
     const { address, iid, title, overlay } = props() ?? {};
     const agent = agents().find((a) => a.address === address);
-    const recap = L.agentRecap(terminals().find((x) => x.address === address));
+    // Claude's away summary from the transcript, else the message the agent last reported to Herdr.
+    const reported = L.agentRecap(terminals().find((x) => x.address === address));
+    const at = this.recap?.at ? new Date(this.recap.at) : null;
+    const when = at && !Number.isNaN(at.getTime()) ? ` · ${at.toLocaleString(lang === "en" ? "en" : "zh-TW", { hour12: false })}` : "";
+    const recap = this.recap === undefined ? null : this.recap?.text ?? reported;
     const label = agent ? (/^\d+$/.test(agent.tab_name ?? "") ? agent.title || agent.tab_name : agent.tab_name || agent.title) : address;
     const heading = (text) => div().text_size(11).text_color(t.dim).child(text);
     const chip = (id, text, onClick) => div().id(id).flex_none().px(8).py(2).rounded(5).cursor_pointer()
@@ -378,8 +391,8 @@ export default class IssueLauncher extends View {
         .child(heading(say("sessionHeading")))
         .child(div().text_color(t.muted).child(`${L.STATUS_MARK[agent?.status] ?? "·"} ${label ?? ""}`)))
       .child(v_flex().gap(2)
-        .child(heading(say("recapHeading")))
-        .child(div().text_color(recap ? t.foreground : t.dim).child(recap ?? say("noRecap"))))
+        .child(heading(`${say("recapHeading")}${this.recap?.text ? when : ""}`))
+        .child(div().text_color(recap ? t.foreground : t.dim).child(this.recap === undefined ? say("loading") : recap ?? say("noRecap"))))
       .child(h_flex().gap(6).justify_end()
         .when(Boolean(agent), (el) => el.child(chip("recap-focus", say("focusSession"), () => { run("agent.focus", { terminal: address }); closeOverlay(overlay); })))
         .child(chip("recap-close", say("close"), () => closeOverlay(overlay))));
@@ -478,7 +491,7 @@ export default class IssueLauncher extends View {
             .hover((st) => st.bg(t.hover).text_color(t.foreground))
             .on_mouse_down("left", stop)
             .on_click(() => openOverlay({ mod: "issue-launcher", kind: "dialog", width: 520,
-              props: { role: "recap", address: s.address, iid: i.iid, title: i.title, url: i.url ?? null } }))
+              props: { role: "recap", address: s.address, on: this.project?.on ?? null, iid: i.iid, title: i.title } }))
             .tooltip(say("recapTooltip"))
             .child("ⓘ"))));
 
