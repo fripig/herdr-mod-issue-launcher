@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_BOARD, parseBoard, detectProvider, listArgs, viewCommand, parseIssues, toIssue, othersOf,
   groupsFor, summarize, toggle, extractMentions, sameProject, matchSessions, sessionName, blankSessionName, initialPrompt,
-  openUrlCommand, NO_STATUS, CLOSED_GROUP,
+  openUrlCommand, NO_STATUS, CLOSED_GROUP, RUNNING_GROUP,
 } from "../mods/issue-launcher/logic.js";
 import * as mod from "../mods/issue-launcher/logic.js";
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync } from "node:fs";
@@ -76,6 +76,28 @@ test("others list excludes my issues", () => {
 test("issues land in board order", () => {
   const issues = [raw(5, ["討論中"]), raw(3, ["進行中"]), raw(4, ["進行中", "bug"]), raw(9, ["bug"])].map((r) => toIssue(r));
   assert.deepEqual(ids(groupsFor("mine", issues)), [["進行中", [3, 4]], ["討論中", [5]], [NO_STATUS, [9]]]);
+});
+
+test("issues with a session move to a running group on top", () => {
+  const withSession = (i) => ({ ...i, sessions: [{ address: "t1", status: "working", label: "x", account: null, count: 1 }] });
+  const issues = [raw(5, ["討論中"]), raw(3, ["進行中"]), raw(4, ["進行中"]), raw(9, ["bug"])]
+    .map((r) => toIssue(r)).map((i) => ({ ...i, sessions: [] }));
+  issues[0] = withSession(issues[0]);
+  issues[3] = withSession(issues[3]);
+  assert.deepEqual(ids(groupsFor("mine", issues)), [[RUNNING_GROUP, [5, 9]], ["進行中", [3, 4]]]);
+  // Closed: newest first in both groups.
+  const closed = [raw(2), raw(8), raw(5), raw(7)].map((r) => toIssue(r)).map((i) => ({ ...i, sessions: [] }));
+  closed[0] = withSession(closed[0]);
+  closed[3] = withSession(closed[3]);
+  assert.deepEqual(ids(groupsFor("closed", closed)), [[RUNNING_GROUP, [7, 2]], [CLOSED_GROUP, [8, 5]]]);
+  // No running group when nothing has a session.
+  assert.deepEqual(ids(groupsFor("mine", [toIssue(raw(3, ["進行中"]))])), [["進行中", [3]]]);
+});
+
+test("running group name follows the language", () => {
+  assert.equal(mod.groupName(RUNNING_GROUP, "zh-TW"), "執行中 session");
+  assert.equal(mod.groupName(RUNNING_GROUP, "en"), "Running sessions");
+  assert.notEqual(RUNNING_GROUP, "執行中 session");
 });
 
 test("closed tab is one group, newest first", () => {

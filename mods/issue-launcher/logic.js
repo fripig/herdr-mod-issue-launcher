@@ -5,7 +5,9 @@ import { t } from "./i18n.js";
 // They can't match a status label, so a real label named "已關閉" is never translated.
 export const NO_STATUS = "@issue-launcher:no-status";
 export const CLOSED_GROUP = "@issue-launcher:closed";
-export const groupName = (key, lang) => (key === NO_STATUS ? t(lang, "noStatus") : key === CLOSED_GROUP ? t(lang, "closedGroup") : key);
+export const RUNNING_GROUP = "@issue-launcher:running";
+const BUILT_IN_GROUPS = { [NO_STATUS]: "noStatus", [CLOSED_GROUP]: "closedGroup", [RUNNING_GROUP]: "runningGroup" };
+export const groupName = (key, lang) => (BUILT_IN_GROUPS[key] ? t(lang, BUILT_IN_GROUPS[key]) : key);
 // Colors, in order, for status labels that don't name one.
 export const PALETTE = ["#4ade80", "#facc15", "#22d3ee", "#c084fc", "#60a5fa", "#fb923c", "#f472b6"];
 
@@ -89,10 +91,19 @@ export const groupByStatus = (issues, board = DEFAULT_BOARD) =>
     .filter(([, list]) => list.length > 0);
 
 // Closed issues mostly still carry the done label: one group, newest first.
-export const groupsFor = (tab, issues, board = DEFAULT_BOARD) =>
+const listGroups = (tab, issues, board) =>
   tab !== "closed"
     ? groupByStatus(issues, board)
     : issues.length > 0 ? [[CLOSED_GROUP, [...issues].sort((x, y) => y.iid - x.iid)]] : [];
+
+// Issues with a matched session leave their group for a running group on top, in the tab's order.
+export const groupsFor = (tab, issues, board = DEFAULT_BOARD) => {
+  const running = issues.filter((i) => i.sessions?.length > 0);
+  const rest = listGroups(tab, issues.filter((i) => !(i.sessions?.length > 0)), board);
+  if (running.length === 0) return rest;
+  const order = tab === "closed" ? (x, y) => y.iid - x.iid : (x, y) => x.iid - y.iid;
+  return [[RUNNING_GROUP, [...running].sort(order)], ...rest];
+};
 
 export const summarize = (issues, board = DEFAULT_BOARD, lang = "zh-TW") =>
   groupByStatus(issues, board)

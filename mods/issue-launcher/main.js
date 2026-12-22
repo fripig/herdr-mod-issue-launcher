@@ -423,10 +423,13 @@ export default class IssueLauncher extends View {
     if (tabError) messages.push(div().text_color(t.ansi1).child(say("cliFailed", { cli, reason: reason(tabError) })));
     if (lists[this.tab] && shown.length === 0 && !tabError) messages.push(div().text_color(t.dim).child(say(TABS.find(([id]) => id === this.tab)[2])));
 
-    const row = (i) => v_flex()
+    // In the running group an issue is away from its status group, so the row names its status.
+    const row = (i, running) => v_flex()
       .child(h_flex().gap(6).items_center().min_w(0)
         .child(button(`open-${i.iid}`, `#${i.iid}`, (cx) => this.open(i, cx)))
         .child(button(`start-${i.iid}`, this.launching.has(i.iid) ? "…" : "▶", (cx) => this.start(i, cx)))
+        .when(running && this.tab !== "closed", (el) => el.child(div().flex_none().text_size(11)
+          .text_color(i.status === board.done ? t.dim : board.colors[i.status] ?? t.muted).child(L.groupName(i.status, lang))))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(i.title)))
       .children(i.sessions.map((s) =>
         div().id(`agent-${i.iid}-${s.address}`).pl(14).cursor_pointer().truncate().text_color(t.muted).rounded(4)
@@ -442,9 +445,9 @@ export default class IssueLauncher extends View {
           .on_mouse_down("left", stop)
           .on_click((_e, cx) => this.setCollapsed(L.toggle(closedGroups, status), cx))
           .child(div().w(12).text_color(t.muted).child(folded ? "▸" : "▾"))
-          .child(div().font_semibold().text_color(status === board.done ? t.dim : board.colors[status] ?? t.foreground)
+          .child(div().font_semibold().text_color(status === board.done ? t.dim : status === L.RUNNING_GROUP ? t.working : board.colors[status] ?? t.foreground)
             .child(counted(lang, L.groupName(status, lang), list.length))))
-        .when(!folded, (el) => el.children(list.map(row)));
+        .when(!folded, (el) => el.children(list.map((i) => row(i, status === L.RUNNING_GROUP))));
     };
 
     return v_flex().size_full().bg(t.surface).text_size(13).text_color(t.foreground)

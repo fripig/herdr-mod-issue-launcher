@@ -28,6 +28,7 @@ The panel itself, top to bottom:
    - Three tab buttons with counts: 我的（n）, 其他（n）, 已關閉（n）. The selected one uses `selected`, the others `raised` with `muted` text. "…" stands in for a count that isn't loaded yet.
    - Messages: a red (`ansi1`) "gh 失敗：<reason>" line, "目前的 space 不在 git repo 裡。", or an empty-list line such as "沒有指派給你的 open issue。"
    - Status groups: a ▾ or ▸ arrow, then the status name and count, semibold, in the status color. The done status is drawn in `dim`.
+   - A 執行中 session group (Running sessions in English) on top of the others, its heading in the theme's `working` color. In 我的 and 其他 its rows show the issue's status name in that status's color between ▶ and the title.
    - Each issue row: a `#<id>` button, a ▶ button (shows "…" for 3s after a click), then the title, cut with an ellipsis.
    - Under an issue, one line per matched agent, indented 14px, in `muted`: "↪ ◑ #12 新增登入頁". The mark shows the agent's status and the text is its tab name, or its terminal title when the tab is unnamed. A session running under a non-default Claude account ends with the account name: "↪ ◑ #12 新增登入頁 [work]".
 
@@ -46,7 +47,7 @@ Status colors come from the board (see below). Default palette in order: `#4ade8
 
   Each list holds at most 100 issues. A failing 其他 or 已關閉 fetch shows its error on that tab only.
 - **Board:** the list under a `## Issue 狀態` or `## Issue status` heading in the repo's `CLAUDE.md`, else `.claude/CLAUDE.md`. Each item is one label, and an item can end with `#rgb` or `#rrggbb` to set its color. The last item is the done status. Without the section, the board depends on the interface language: 進行中, 檢驗中, 測試站待檢驗, 正式站待檢驗, 已上線待檢驗, 可處理, 討論中, 已完成 in Chinese; In progress, In review, Ready, Discussion, Done in English. The board is re-read on every fetch.
-- **Grouping:** each issue goes in the first board label it carries, else （無狀態）, which comes last. Issues are sorted by number. 已關閉 is one group, newest first.
+- **Grouping:** each issue goes in the first board label it carries, else （無狀態）, which comes last. Issues are sorted by number. 已關閉 is one group, newest first. An issue with at least one matched session goes instead in the 執行中 session group on top (by number, newest first in 已關閉); the group is left out when no issue has a session. The summary still counts every issue by status.
 - **Collapse:** click an arrow to fold one group. At first only the done group is folded. 全部收合 and 全部展開 touch only the groups on screen. The folded set and the chosen tab survive a reload.
 - **Refresh:** fetches on start, every 5 minutes, and on 重新整理. While a fetch runs, the button reads 讀取中… and further clicks are ignored. A 1-second timer notices when the focused folder or machine changes, re-checks the repo, and fetches again only when the repo changed. A failed 我的 fetch keeps the previous lists on screen.
 - **Agent statuses:**
