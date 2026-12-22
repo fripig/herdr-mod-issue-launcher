@@ -175,8 +175,8 @@ test("sessions sorted by mention count", () => {
   ];
   const [issue] = matchSessions([toIssue(raw(3))], agents);
   assert.deepEqual(issue.sessions, [
-    { address: "t2", status: "working", label: "b", account: null, count: 3 },
-    { address: "t1", status: "idle", label: "a", account: null, count: 1 },
+    { address: "t2", status: "working", label: "b", account: null, recap: null, count: 3 },
+    { address: "t1", status: "idle", label: "a", account: null, recap: null, count: 1 },
   ]);
 });
 
@@ -472,4 +472,22 @@ test("blank session name is the project folder's name", () => {
   assert.equal(blankSessionName("/Users/a/git/shop/"), "shop");
   assert.equal(blankSessionName("/home/b/herdr-mod-issue-launcher"), "herdr-mod-issue-launcher");
   assert.equal(blankSessionName("/"), "claude");
+});
+
+// session-recap
+
+test("the recap is the agent's reported message", () => {
+  assert.equal(mod.agentRecap({ report: { app: "claude-code", msg: "改用 db_write", state: "done" } }), "改用 db_write");
+  assert.equal(mod.agentRecap({ report: { state: "working" } }), null);
+  assert.equal(mod.agentRecap({ report: { msg: "  " } }), null);
+  assert.equal(mod.agentRecap(undefined), null);
+  const live = {
+    spaces: [{ id: "s1", machine: null }],
+    panes: [{ pane: "p1", cwd: "/repo/a" }],
+    terminals: [{ address: "t1", argv: ["claude"], report: { msg: "摘要" } }],
+    agents: [{ address: "t1", pane: "p1", space: "s1", tab_name: "#12 x", title: "", status: "done" }],
+  };
+  const [issue] = matchSessions([toIssue(raw(12))], mod.agentInputs(live, { root: "/repo/a", on: null }));
+  assert.equal(issue.sessions[0].recap, "摘要");
+  assert.equal(issue.sessions[0].label, "#12 x");
 });

@@ -136,6 +136,11 @@ export default class IssueLauncher extends View {
       cx.timer.every(500, check);
       return;
     }
+    // The recap window reads everything live from props and Herdr; it never fetches.
+    if (props()?.role === "recap") {
+      this.detected = load("detectedLang", "en");
+      return;
+    }
     this.project = null; // { key, root, on, provider }
     this.notGit = false;
     this.data = emptyData();
@@ -355,8 +360,34 @@ export default class IssueLauncher extends View {
         .child(svg("mods/issue-launcher/issues.svg").size(14)).child("Issues"));
   }
 
+  // The ⓘ dialog: the issue's full title, the session's tab name, and its recap, read live.
+  renderRecap() {
+    const t = theme();
+    const lang = this.lang();
+    const say = (key, params) => tr(lang, key, params);
+    const { address, iid, title, overlay } = props() ?? {};
+    const agent = agents().find((a) => a.address === address);
+    const recap = L.agentRecap(terminals().find((x) => x.address === address));
+    const label = agent ? (/^\d+$/.test(agent.tab_name ?? "") ? agent.title || agent.tab_name : agent.tab_name || agent.title) : address;
+    const heading = (text) => div().text_size(11).text_color(t.dim).child(text);
+    const chip = (id, text, onClick) => div().id(id).flex_none().px(8).py(2).rounded(5).cursor_pointer()
+      .bg(t.raised).hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(onClick).child(text);
+    return v_flex().p(14).gap(10).bg(t.surface).text_size(13).text_color(t.foreground)
+      .child(div().font_semibold().child(`#${iid} ${title ?? ""}`))
+      .child(v_flex().gap(2)
+        .child(heading(say("sessionHeading")))
+        .child(div().text_color(t.muted).child(`${L.STATUS_MARK[agent?.status] ?? "·"} ${label ?? ""}`)))
+      .child(v_flex().gap(2)
+        .child(heading(say("recapHeading")))
+        .child(div().text_color(recap ? t.foreground : t.dim).child(recap ?? say("noRecap"))))
+      .child(h_flex().gap(6).justify_end()
+        .when(Boolean(agent), (el) => el.child(chip("recap-focus", say("focusSession"), () => { run("agent.focus", { terminal: address }); closeOverlay(overlay); })))
+        .child(chip("recap-close", say("close"), () => closeOverlay(overlay))));
+  }
+
   render() {
     if (props()?.role === "button") return this.renderButton();
+    if (props()?.role === "recap") return this.renderRecap();
     const t = theme();
     const lang = this.lang();
     const project = this.project;
@@ -435,12 +466,21 @@ export default class IssueLauncher extends View {
           .text_color(i.closed || i.status === board.done ? t.dim : board.colors[i.status] ?? t.muted)
           .child(L.groupName(i.closed ? L.CLOSED_GROUP : i.status, lang))))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(i.title)))
+      // ⓘ opens a dialog with the issue's full title and the session's recap.
       .children(i.sessions.map((s) =>
-        div().id(`agent-${i.iid}-${s.address}`).pl(14).cursor_pointer().truncate().text_color(t.muted).rounded(4)
-          .hover((st) => st.bg(t.hover).text_color(t.foreground))
-          .on_mouse_down("left", stop)
-          .on_click(() => run("agent.focus", { terminal: s.address }))
-          .child(`↪ ${L.STATUS_MARK[s.status] ?? "·"} ${s.label}${s.account ? ` [${s.account}]` : ""}`)));
+        h_flex().w_full().pl(14).gap(4).items_center().min_w(0).overflow_hidden()
+          .child(div().id(`agent-${i.iid}-${s.address}`).flex_1().min_w(0).cursor_pointer().truncate().text_color(t.muted).rounded(4)
+            .hover((st) => st.bg(t.hover).text_color(t.foreground))
+            .on_mouse_down("left", stop)
+            .on_click(() => run("agent.focus", { terminal: s.address }))
+            .child(`↪ ${L.STATUS_MARK[s.status] ?? "·"} ${s.label}${s.account ? ` [${s.account}]` : ""}`))
+          .child(div().id(`recap-${i.iid}-${s.address}`).flex_none().px(4).rounded(4).cursor_pointer().text_color(t.muted)
+            .hover((st) => st.bg(t.hover).text_color(t.foreground))
+            .on_mouse_down("left", stop)
+            .on_click(() => openOverlay({ mod: "issue-launcher", kind: "dialog", width: 520,
+              props: { role: "recap", address: s.address, iid: i.iid, title: i.title, url: i.url ?? null } }))
+            .tooltip(say("recapTooltip"))
+            .child("ⓘ"))));
 
     const group = ([status, list]) => {
       const folded = closedGroups.includes(status);

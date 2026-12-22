@@ -14,7 +14,7 @@ GitHub issues                              ✕
 
 ▾ 執行中 session（1）
 [#12] [▶] 進行中 新增登入頁  ← 有 session 的 issue 集中在最上面，標出原本的狀態
-  ↪ ◑ #12 新增登入頁 [work]  ← 點了切到那個 agent；[work] 是它用的 Claude 帳號
+  ↪ ◑ #12 新增登入頁 [work] ⓘ ← 點了切到那個 agent；[work] 是它用的 Claude 帳號；ⓘ 看完整標題與 recap
 ▾ 進行中（1）
 [#15] [▶] 匯出報表 CSV      ← 點票號：用瀏覽器開 issue；點 ▶ 開新分頁跑 claude
 ▸ 已完成（3）
@@ -28,6 +28,7 @@ GitHub issues                              ✕
 - **中英文介面**：啟動時依系統語系（macOS 的 AppleLanguages，其他系統用 `LANG`）決定，`zh` 開頭用繁中、其餘英文；面板標題列的 **EN／中** 可切換，選擇存在 Herdr 共用設定 `issue-launcher.lang`，所有面板一起變。狀態 label、issue 標題與 CLI 輸出不翻譯。
 - **狀態分組**：依專案 `CLAUDE.md` 的狀態 label 分組、上色，最後一項是完成狀態（淡色、預設收起）。分頁與收合狀態會記住。
 - **執行中 session**：有對到 session 的 issue 從原本的分組移到最上方的「執行中 session」區塊（英文介面為 Running sessions），不分是誰的卡、已關閉的也算，三個分頁都顯示同一份；每列在 ▶ 後標出原本的狀態（已關閉的標「已關閉」）。已關閉清單只含指派給我的，別人已關閉的卡不會出現；可收合，沒有 session 時不顯示。上方摘要仍照狀態計算全部 issue。
+- **Session recap**：每個 session 列右邊的 ⓘ 跳出視窗，顯示 issue 完整標題、session 名稱與狀態，以及 Claude 最後回報給 Herdr 的 recap；可從視窗切到那個 session。
 - **對應 session**：從 agent 的分頁名、終端機標題、工作目錄（例如 `gl-<id>-` worktree）、啟動參數抽出 issue 編號（`#123`、`gl-123`、`/issues/123`、`issue 123`、`票 123`），只看同一個 repo 底下的 agent；點 `↪` 執行 `agent.focus`。
 - **開新 session**：▶ 在目前 space 開一個名為 `#<id> <標題>` 的分頁，執行 `claude -n "#<id> <標題>"`，第一句話請 Claude 用 `gh`／`glab` 讀 issue 與留言、摘要後停下等指示。
 - **開空 session**：標題列的 **＋** 在目前 space 開一個不綁 issue 的分頁，名稱是 repo 根目錄的資料夾名（例如 `herdr-mod-issue-launcher`），在 repo 根目錄執行 `claude -n <資料夾名>`，用標題列選定的帳號，不送第一句話。3 秒內重複點只開一個；不在 git repo 裡時不顯示。

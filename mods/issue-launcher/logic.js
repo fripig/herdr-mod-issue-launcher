@@ -141,7 +141,7 @@ export const matchSessions = (issues, agents) => {
   return issues.map((issue) => ({
     ...issue,
     sessions: mentions
-      .flatMap(({ a, counts }) => (counts.has(issue.iid) ? [{ address: a.address, status: a.status, label: a.label, account: a.account ?? null, count: counts.get(issue.iid) }] : []))
+      .flatMap(({ a, counts }) => (counts.has(issue.iid) ? [{ address: a.address, status: a.status, label: a.label, account: a.account ?? null, recap: a.recap ?? null, count: counts.get(issue.iid) }] : []))
       .sort((x, y) => y.count - x.count),
   }));
 };
@@ -203,8 +203,14 @@ export const agentInputs = ({ agents, panes, terminals, spaces }, project, accou
     const argv = Array.isArray(t?.argv) ? t.argv.join(" ") : "";
     // An unnamed tab is called by its position: the title says more then.
     const label = /^\d+$/.test(a.tab_name ?? "") ? a.title || a.tab_name : a.tab_name || a.title || a.address;
-    return [{ address: a.address, cwd, status: a.status, label, account: accountOf(a.address) ?? null, text: [a.tab_name, a.title, cwd, argv].join("\n") }];
+    return [{ address: a.address, cwd, status: a.status, label, account: accountOf(a.address) ?? null, recap: agentRecap(t), text: [a.tab_name, a.title, cwd, argv].join("\n") }];
   });
+};
+
+// The recap: the message the agent last reported to Herdr (terminals()' `report.msg`), or null.
+export const agentRecap = (terminal) => {
+  const msg = terminal?.report?.msg;
+  return typeof msg === "string" && msg.trim() ? msg.trim() : null;
 };
 
 // Herdr's tab bar restores a space's panel only if its id is in workspace.panels (default files, changes).

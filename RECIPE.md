@@ -31,6 +31,7 @@ The panel itself, top to bottom:
    - A 執行中 session group (Running sessions in English) on top of the others in every tab, its heading in the theme's `working` color. Its rows show the issue's status name in that status's color between ▶ and the title, or 已關閉 in `dim` for a closed issue.
    - Each issue row: a `#<id>` button, a ▶ button (shows "…" for 3s after a click), then the title, cut with an ellipsis.
    - Under an issue, one line per matched agent, indented 14px, in `muted`: "↪ ◑ #12 新增登入頁". The mark shows the agent's status and the text is its tab name, or its terminal title when the tab is unnamed. A session running under a non-default Claude account ends with the account name: "↪ ◑ #12 新增登入頁 [work]".
+   - Each agent line ends with an ⓘ button (tooltip 顯示完整標題與 recap). It opens a dialog with the issue's full `#<id> <title>`, the agent's mark and tab name, and its recap, with 切到 session and 關閉 buttons.
 
 Buttons are small chips: 6px horizontal padding, 5px corners, `raised` background, `hover` on hover. Every color except the status colors comes from `theme()`, so the window follows light and dark themes.
 
@@ -63,6 +64,7 @@ Status colors come from the board (see below). Default palette in order: `#4ade8
 - **Matching:** an agent counts when its folder is the repo root, under it, or contains it, and it runs on the same machine. Its tab name, title, folder and launch arguments are searched for issue numbers (1–5 digits) after `#`, `gl-`, `/issues/`, `/work_items/`, or the words `issue`, `work item` or `票`. Agents that mention the issue more often are listed first.
 - **Clicks:**
   - A matched agent line focuses that agent (`agent.focus`).
+  - ⓘ on that line opens the recap dialog instead. The recap is the agent's last reported message, `report.msg` of its entry in `terminals()`, read live; with none the dialog says 這個 session 還沒有回報 recap。
   - ▶ opens a new tab in the active space named `#<id> <title>`, cut to 40 characters. The tab runs `claude -n "<that name>"` in the repo root (under the selected Claude account, see below), with a first message asking Claude to read the issue and its comments, summarise the requirement, acceptance criteria and open questions, and stop. The issue is read with `gh issue view <id> --json title,body,labels,comments` or `glab issue view <id> --comments`. The new session shows up under the issue by itself.
   - ＋ in the title row opens a new tab in the active space for work not tied to an issue. The tab is named after the repo root's last folder (`herdr-mod-issue-launcher`, or `claude` for `/`) and runs `claude -n "<that name>"` in the repo root under the selected Claude account, with no first message. A second ＋ opens another tab with the same name. Clicks within 3 seconds of a start are ignored. The tab mentions no issue, so it is not listed under any issue.
   - `#<id>` opens the issue page with `open` (macOS) or `xdg-open`. A failure posts an error notification.
