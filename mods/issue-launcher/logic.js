@@ -96,13 +96,20 @@ const listGroups = (tab, issues, board) =>
     ? groupByStatus(issues, board)
     : issues.length > 0 ? [[CLOSED_GROUP, [...issues].sort((x, y) => y.iid - x.iid)]] : [];
 
-// Issues with a matched session leave their group for a running group on top, in the tab's order.
-export const groupsFor = (tab, issues, board = DEFAULT_BOARD) => {
-  const running = issues.filter((i) => i.sessions?.length > 0);
-  const rest = listGroups(tab, issues.filter((i) => !(i.sessions?.length > 0)), board);
-  if (running.length === 0) return rest;
-  const order = tab === "closed" ? (x, y) => y.iid - x.iid : (x, y) => x.iid - y.iid;
-  return [[RUNNING_GROUP, [...running].sort(order)], ...rest];
+// Every loaded issue with a matched session, whoever it is assigned to and whether open or closed:
+// open ones by ascending number, then closed ones newest first. Lists not loaded yet (null) are skipped.
+export const runningIssues = ({ mine, others, closed }) => {
+  const seen = new Set();
+  const pick = (list) => (list ?? []).filter((i) => i.sessions?.length > 0 && !seen.has(i.iid) && seen.add(i.iid));
+  const open = [...pick(mine), ...pick(others)].sort((x, y) => x.iid - y.iid);
+  return [...open, ...pick(closed).sort((x, y) => y.iid - x.iid)];
+};
+
+// The running group comes first in every tab; its issues leave the tab's own groups.
+export const groupsFor = (tab, issues, board = DEFAULT_BOARD, running = runningIssues({ [tab === "closed" ? "closed" : "mine"]: issues })) => {
+  const inRunning = new Set(running.map((i) => i.iid));
+  const rest = listGroups(tab, issues.filter((i) => !inRunning.has(i.iid)), board);
+  return running.length > 0 ? [[RUNNING_GROUP, running], ...rest] : rest;
 };
 
 export const summarize = (issues, board = DEFAULT_BOARD, lang = "zh-TW") =>

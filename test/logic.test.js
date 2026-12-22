@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_BOARD, parseBoard, detectProvider, listArgs, viewCommand, parseIssues, toIssue, othersOf,
   groupsFor, summarize, toggle, extractMentions, sameProject, matchSessions, sessionName, blankSessionName, initialPrompt,
-  openUrlCommand, NO_STATUS, CLOSED_GROUP, RUNNING_GROUP,
+  openUrlCommand, NO_STATUS, CLOSED_GROUP, RUNNING_GROUP, runningIssues,
 } from "../mods/issue-launcher/logic.js";
 import * as mod from "../mods/issue-launcher/logic.js";
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync } from "node:fs";
@@ -92,6 +92,27 @@ test("issues with a session move to a running group on top", () => {
   assert.deepEqual(ids(groupsFor("closed", closed)), [[RUNNING_GROUP, [7, 2]], [CLOSED_GROUP, [8, 5]]]);
   // No running group when nothing has a session.
   assert.deepEqual(ids(groupsFor("mine", [toIssue(raw(3, ["進行中"]))])), [["進行中", [3]]]);
+});
+
+test("running group gathers every list: anyone's issues and closed ones", () => {
+  const session = [{ address: "t1", status: "working", label: "x", account: null, count: 1 }];
+  const mk = (iid, labels, sessions = []) => ({ ...toIssue(raw(iid, labels)), sessions });
+  const lists = {
+    mine: [mk(3, ["進行中"], session), mk(4, ["進行中"])],
+    others: [mk(1, ["討論中"], session), mk(6, ["可處理"])],
+    closed: [mk(2, [], session), mk(9, [], session), mk(8, [])].map((i) => ({ ...i, closed: true })),
+  };
+  const running = runningIssues(lists);
+  // Open ones by number, then closed ones newest first; closed ones keep their mark.
+  assert.deepEqual(running.map((i) => i.iid), [1, 3, 9, 2]);
+  assert.deepEqual(running.map((i) => Boolean(i.closed)), [false, false, true, true]);
+  // Every tab shows the same running group and leaves those issues out of its own groups.
+  assert.deepEqual(ids(groupsFor("mine", lists.mine, DEFAULT_BOARD, running)), [[RUNNING_GROUP, [1, 3, 9, 2]], ["進行中", [4]]]);
+  assert.deepEqual(ids(groupsFor("others", lists.others, DEFAULT_BOARD, running)), [[RUNNING_GROUP, [1, 3, 9, 2]], ["可處理", [6]]]);
+  assert.deepEqual(ids(groupsFor("closed", lists.closed, DEFAULT_BOARD, running)), [[RUNNING_GROUP, [1, 3, 9, 2]], [CLOSED_GROUP, [8]]]);
+  // An issue in two lists appears once; lists not loaded yet are skipped.
+  assert.deepEqual(runningIssues({ mine: [mk(3, [], session)], others: [mk(3, [], session)], closed: null }).map((i) => i.iid), [3]);
+  assert.deepEqual(runningIssues({ mine: null, others: null, closed: null }), []);
 });
 
 test("running group name follows the language", () => {

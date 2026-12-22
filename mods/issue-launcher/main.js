@@ -368,8 +368,11 @@ export default class IssueLauncher extends View {
     const cli = provider ? L.PROVIDERS[provider].cli : "";
     const lists = { mine: data.mine, others: data.others, closed: data.closed };
     const here = this.agentsHere();
-    const shown = L.matchSessions((lists[this.tab] ?? []).map((r) => L.toIssue(r, board)), here);
-    const groups = L.groupsFor(this.tab, shown, board);
+    // Sessions are matched in every list, so the running group shows anyone's issues and closed ones too.
+    const matched = Object.fromEntries(Object.entries(lists).map(([id, list]) =>
+      [id, list ? L.matchSessions(list.map((r) => ({ ...L.toIssue(r, board), closed: id === "closed" })), here) : null]));
+    const shown = matched[this.tab] ?? [];
+    const groups = L.groupsFor(this.tab, shown, board, L.runningIssues(matched));
     const closedGroups = this.collapsed ?? [board.done];
     const allClosed = groups.length > 0 && groups.every(([s]) => closedGroups.includes(s));
     const tabError = this.tab === "mine" ? null : data.errors[this.tab];
@@ -423,13 +426,14 @@ export default class IssueLauncher extends View {
     if (tabError) messages.push(div().text_color(t.ansi1).child(say("cliFailed", { cli, reason: reason(tabError) })));
     if (lists[this.tab] && shown.length === 0 && !tabError) messages.push(div().text_color(t.dim).child(say(TABS.find(([id]) => id === this.tab)[2])));
 
-    // In the running group an issue is away from its status group, so the row names its status.
+    // In the running group an issue is away from its own group, so the row names its status, or 已關閉.
     const row = (i, running) => v_flex()
       .child(h_flex().gap(6).items_center().min_w(0)
         .child(button(`open-${i.iid}`, `#${i.iid}`, (cx) => this.open(i, cx)))
         .child(button(`start-${i.iid}`, this.launching.has(i.iid) ? "…" : "▶", (cx) => this.start(i, cx)))
-        .when(running && this.tab !== "closed", (el) => el.child(div().flex_none().text_size(11)
-          .text_color(i.status === board.done ? t.dim : board.colors[i.status] ?? t.muted).child(L.groupName(i.status, lang))))
+        .when(running, (el) => el.child(div().flex_none().text_size(11)
+          .text_color(i.closed || i.status === board.done ? t.dim : board.colors[i.status] ?? t.muted)
+          .child(L.groupName(i.closed ? L.CLOSED_GROUP : i.status, lang))))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(i.title)))
       .children(i.sessions.map((s) =>
         div().id(`agent-${i.iid}-${s.address}`).pl(14).cursor_pointer().truncate().text_color(t.muted).rounded(4)
