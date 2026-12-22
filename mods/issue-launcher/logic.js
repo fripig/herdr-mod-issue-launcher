@@ -6,7 +6,8 @@ import { t } from "./i18n.js";
 export const NO_STATUS = "@issue-launcher:no-status";
 export const CLOSED_GROUP = "@issue-launcher:closed";
 export const RUNNING_GROUP = "@issue-launcher:running";
-const BUILT_IN_GROUPS = { [NO_STATUS]: "noStatus", [CLOSED_GROUP]: "closedGroup", [RUNNING_GROUP]: "runningGroup" };
+export const UNLINKED_GROUP = "@issue-launcher:unlinked";
+const BUILT_IN_GROUPS = { [NO_STATUS]: "noStatus", [CLOSED_GROUP]: "closedGroup", [RUNNING_GROUP]: "runningGroup", [UNLINKED_GROUP]: "unlinkedGroup" };
 export const groupName = (key, lang) => (BUILT_IN_GROUPS[key] ? t(lang, BUILT_IN_GROUPS[key]) : key);
 // Colors, in order, for status labels that don't name one.
 export const PALETTE = ["#4ade80", "#facc15", "#22d3ee", "#c084fc", "#60a5fa", "#fb923c", "#f472b6"];
@@ -144,6 +145,21 @@ export const matchSessions = (issues, agents) => {
       .flatMap(({ a, counts }) => (counts.has(issue.iid) ? [{ address: a.address, status: a.status, label: a.label, account: a.account ?? null, recap: a.recap ?? null, count: counts.get(issue.iid) }] : []))
       .sort((x, y) => y.count - x.count),
   }));
+};
+
+// Agents in the project that mention none of the loaded issues, in Herdr's order, as session lines.
+export const unlinkedSessions = (agents, { mine, others, closed }) => {
+  const iids = new Set([mine, others, closed].flatMap((list) => (list ?? []).map((i) => i.iid)));
+  return agents
+    .filter((a) => ![...extractMentions(a.text).keys()].some((n) => iids.has(n)))
+    .map((a) => ({ address: a.address, status: a.status, label: a.label, account: a.account ?? null, recap: a.recap ?? null }));
+};
+
+// The unlinked group goes right after the running group, or first when there is none; left out when empty.
+export const withUnlinked = (groups, sessions) => {
+  if (sessions.length === 0) return groups;
+  const at = groups[0]?.[0] === RUNNING_GROUP ? 1 : 0;
+  return [...groups.slice(0, at), [UNLINKED_GROUP, sessions], ...groups.slice(at)];
 };
 
 export const STATUS_MARK = { working: "◑", blocked: "!", done: "✓", idle: "·" };

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_BOARD, parseBoard, detectProvider, listArgs, viewCommand, parseIssues, toIssue, othersOf,
   groupsFor, summarize, toggle, extractMentions, sameProject, matchSessions, sessionName, blankSessionName, initialPrompt,
-  openUrlCommand, NO_STATUS, CLOSED_GROUP, RUNNING_GROUP, runningIssues,
+  openUrlCommand, NO_STATUS, CLOSED_GROUP, RUNNING_GROUP, UNLINKED_GROUP, runningIssues, unlinkedSessions, withUnlinked,
 } from "../mods/issue-launcher/logic.js";
 import * as mod from "../mods/issue-launcher/logic.js";
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync } from "node:fs";
@@ -514,4 +514,29 @@ test("the recap script finds the session's last away summary under any account",
   assert.equal(mod.parseRecap(run(1).stdout), null);
   assert.equal(mod.parseRecap(""), null);
   assert.equal(mod.parseRecap("not json"), null);
+});
+
+// unlinked-sessions
+
+test("sessions that mention no loaded issue are listed apart", () => {
+  const agents = [
+    { address: "t1", cwd: "/r", text: "#3 fix", status: "working", label: "#3 fix", account: null, recap: null },
+    { address: "t2", cwd: "/r", text: "herdr-mod-issue-launcher", status: "idle", label: "1", account: "work", recap: "done" },
+    { address: "t3", cwd: "/r", text: "#999 old", status: "done", label: "#999 old" },
+  ];
+  const lists = { mine: [toIssue(raw(3))], others: null, closed: [toIssue(raw(4))] };
+  assert.deepEqual(unlinkedSessions(agents, lists), [
+    { address: "t2", status: "idle", label: "1", account: "work", recap: "done" },
+    { address: "t3", status: "done", label: "#999 old", account: null, recap: null },
+  ]);
+  assert.deepEqual(unlinkedSessions([], lists), []);
+});
+
+test("the unlinked group follows the running group, else leads", () => {
+  const s = [{ address: "t2" }];
+  assert.deepEqual(withUnlinked([[RUNNING_GROUP, ["r"]], ["進行中", ["a"]]], s), [[RUNNING_GROUP, ["r"]], [UNLINKED_GROUP, s], ["進行中", ["a"]]]);
+  assert.deepEqual(withUnlinked([["進行中", ["a"]]], s), [[UNLINKED_GROUP, s], ["進行中", ["a"]]]);
+  assert.deepEqual(withUnlinked([["進行中", ["a"]]], []), [["進行中", ["a"]]]);
+  assert.equal(mod.groupName(UNLINKED_GROUP, "zh-TW"), "其他 session");
+  assert.equal(mod.groupName(UNLINKED_GROUP, "en"), "Other sessions");
 });

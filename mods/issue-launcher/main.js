@@ -386,7 +386,7 @@ export default class IssueLauncher extends View {
     const chip = (id, text, onClick) => div().id(id).flex_none().px(8).py(2).rounded(5).cursor_pointer()
       .bg(t.raised).hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(onClick).child(text);
     return v_flex().p(14).gap(10).bg(t.surface).text_size(13).text_color(t.foreground)
-      .child(div().font_semibold().child(`#${iid} ${title ?? ""}`))
+      .child(div().font_semibold().child(iid ? `#${iid} ${title ?? ""}` : label ?? ""))
       .child(v_flex().gap(2)
         .child(heading(say("sessionHeading")))
         .child(div().text_color(t.muted).child(`${L.STATUS_MARK[agent?.status] ?? "·"} ${label ?? ""}`)))
@@ -416,7 +416,8 @@ export default class IssueLauncher extends View {
     const matched = Object.fromEntries(Object.entries(lists).map(([id, list]) =>
       [id, list ? L.matchSessions(list.map((r) => ({ ...L.toIssue(r, board), closed: id === "closed" })), here) : null]));
     const shown = matched[this.tab] ?? [];
-    const groups = L.groupsFor(this.tab, shown, board, L.runningIssues(matched));
+    // Sessions in this repo that mention none of the loaded issues get their own group under the running one.
+    const groups = L.withUnlinked(L.groupsFor(this.tab, shown, board, L.runningIssues(matched)), L.unlinkedSessions(here, matched));
     const closedGroups = this.collapsed ?? [board.done];
     const allClosed = groups.length > 0 && groups.every(([s]) => closedGroups.includes(s));
     const tabError = this.tab === "mine" ? null : data.errors[this.tab];
@@ -471,6 +472,24 @@ export default class IssueLauncher extends View {
     if (lists[this.tab] && shown.length === 0 && !tabError) messages.push(div().text_color(t.dim).child(say(TABS.find(([id]) => id === this.tab)[2])));
 
     // In the running group an issue is away from its own group, so the row names its status, or 已關閉.
+    // One session: a click focuses it, ⓘ opens a dialog with the issue's full title (if any) and the recap.
+    const sessionLine = (s, issue) => {
+      const key = `${issue ? issue.iid : "none"}-${s.address}`;
+      return h_flex().w_full().pl(issue ? 14 : 0).gap(4).items_center().min_w(0).overflow_hidden()
+        .child(div().id(`agent-${key}`).flex_1().min_w(0).cursor_pointer().truncate().text_color(t.muted).rounded(4)
+          .hover((st) => st.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", stop)
+          .on_click(() => run("agent.focus", { terminal: s.address }))
+          .child(`↪ ${L.STATUS_MARK[s.status] ?? "·"} ${s.label}${s.account ? ` [${s.account}]` : ""}`))
+        .child(div().id(`recap-${key}`).flex_none().px(4).rounded(4).cursor_pointer().text_color(t.muted)
+          .hover((st) => st.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", stop)
+          .on_click(() => openOverlay({ mod: "issue-launcher", kind: "dialog", width: 520,
+            props: { role: "recap", address: s.address, on: this.project?.on ?? null, iid: issue?.iid ?? null, title: issue?.title ?? null } }))
+          .tooltip(say("recapTooltip"))
+          .child("ⓘ"));
+    };
+
     const row = (i, running) => v_flex()
       .child(h_flex().gap(6).items_center().min_w(0)
         .child(button(`open-${i.iid}`, `#${i.iid}`, (cx) => this.open(i, cx)))
@@ -479,21 +498,7 @@ export default class IssueLauncher extends View {
           .text_color(i.closed || i.status === board.done ? t.dim : board.colors[i.status] ?? t.muted)
           .child(L.groupName(i.closed ? L.CLOSED_GROUP : i.status, lang))))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(i.title)))
-      // ⓘ opens a dialog with the issue's full title and the session's recap.
-      .children(i.sessions.map((s) =>
-        h_flex().w_full().pl(14).gap(4).items_center().min_w(0).overflow_hidden()
-          .child(div().id(`agent-${i.iid}-${s.address}`).flex_1().min_w(0).cursor_pointer().truncate().text_color(t.muted).rounded(4)
-            .hover((st) => st.bg(t.hover).text_color(t.foreground))
-            .on_mouse_down("left", stop)
-            .on_click(() => run("agent.focus", { terminal: s.address }))
-            .child(`↪ ${L.STATUS_MARK[s.status] ?? "·"} ${s.label}${s.account ? ` [${s.account}]` : ""}`))
-          .child(div().id(`recap-${i.iid}-${s.address}`).flex_none().px(4).rounded(4).cursor_pointer().text_color(t.muted)
-            .hover((st) => st.bg(t.hover).text_color(t.foreground))
-            .on_mouse_down("left", stop)
-            .on_click(() => openOverlay({ mod: "issue-launcher", kind: "dialog", width: 520,
-              props: { role: "recap", address: s.address, on: this.project?.on ?? null, iid: i.iid, title: i.title } }))
-            .tooltip(say("recapTooltip"))
-            .child("ⓘ"))));
+      .children(i.sessions.map((s) => sessionLine(s, i)));
 
     const group = ([status, list]) => {
       const folded = closedGroups.includes(status);
@@ -502,9 +507,11 @@ export default class IssueLauncher extends View {
           .on_mouse_down("left", stop)
           .on_click((_e, cx) => this.setCollapsed(L.toggle(closedGroups, status), cx))
           .child(div().w(12).text_color(t.muted).child(folded ? "▸" : "▾"))
-          .child(div().font_semibold().text_color(status === board.done ? t.dim : status === L.RUNNING_GROUP ? t.working : board.colors[status] ?? t.foreground)
+          .child(div().font_semibold().text_color(status === board.done ? t.dim : status === L.RUNNING_GROUP ? t.working : status === L.UNLINKED_GROUP ? t.muted : board.colors[status] ?? t.foreground)
             .child(counted(lang, L.groupName(status, lang), list.length))))
-        .when(!folded, (el) => el.children(list.map((i) => row(i, status === L.RUNNING_GROUP))));
+        .when(!folded, (el) => el.children(status === L.UNLINKED_GROUP
+          ? list.map((s) => sessionLine(s, null))
+          : list.map((i) => row(i, status === L.RUNNING_GROUP))));
     };
 
     return v_flex().size_full().bg(t.surface).text_size(13).text_color(t.foreground)
