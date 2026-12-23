@@ -35,7 +35,7 @@ GitHub issues                              ✕
 - **開空 session**：標題列的 **＋** 在目前 space 開一個不綁 issue 的分頁，名稱是 repo 根目錄的資料夾名（例如 `herdr-mod-issue-launcher`），在 repo 根目錄執行 `claude -n <資料夾名>`，用標題列選定的帳號，不送第一句話。3 秒內重複點只開一個；不在 git repo 裡時不顯示。
 - **多個 Claude 帳號**：自動偵測專案所在機器上的帳號：預設帳號（不設 `CLAUDE_CONFIG_DIR`），加上家目錄裡每個含 `.claude.json` 的 `.claude-<名稱>` 資料夾（例如 `~/.claude-work` → `work`）。有兩個以上帳號時，標題列多一個帳號鈕（顯示 **預設**／`work`，滑鼠停上去看 email），點一下換下一個帳號；選擇依專案（機器＋repo 根目錄）記住。▶ 用選定的帳號啟動，非預設帳號照 myAgent 的做法執行 `/bin/zsh -lc 'export CLAUDE_CONFIG_DIR="$1"; shift; exec claude "$@"' csr <資料夾> -n …`（在 login profile 之後才設定，所以選定的帳號優先）。對應到的 session 用 `hc get --json` 取前景 pid，看哪個帳號資料夾有 `sessions/<pid>.json`，非預設帳號就在列尾顯示 `[work]`；在 shell 用 `claude-work` alias 開的 session 也認得出來。
 
-  ![標題列的帳號鈕（目前選 work）](docs/images/claude-accounts.png)
+  ![標題列的 ＋ 鈕與帳號鈕（目前選 work）](docs/images/claude-accounts.png)
 
 - **開 issue 頁面**：點 `#<id>` 用系統瀏覽器開（macOS `open`，其他 `xdg-open`）。
 - 每 5 分鐘自動重新整理，或按「重新整理」。
